@@ -1,0 +1,1773 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TP Fentes d'Young VR</title>
+  <meta name="claude:search" content="TP en réalité virtuelle A-Frame pour Quest 3 et PC : diffraction par une fente et fentes d'Young au laser 532 nm, réseau en lumière blanche et lampes à raies, largeur et écartement des fentes réglables, écran mobile, figure agrandie, différence de marche, relevés guidés, courbes, fiche de cours et défi.">
+  <script src="https://cdn.jsdelivr.net/npm/aframe@1.8.0/dist/aframe-master.min.js"></script>
+  <style>
+    body { margin: 0; }
+    #aide-pc { display: none; position: fixed; left: 10px; bottom: 10px; z-index: 20; max-width: 440px; pointer-events: none;
+      background: rgba(10,20,35,.82); color: #e8eef5; font: 13px/1.45 sans-serif; padding: 10px 14px; border-radius: 8px; border: 1px solid #3a5a7a; }
+    #aide-pc b { color: #ffe14a; }
+  </style>
+</head>
+<body>
+<script>
+// ====================================================================
+// TP FENTES D'YOUNG - Mesures Physiques (Quest 3 + souris sur PC)
+// Fichier unique : aucune police ni image à fournir.
+//
+//  PARTIE 1 : moteur des manettes. A garder tel quel.
+//  PARTIE 2 : logique du TP. Les valeurs du matériel sont dans « TP ».
+//  PARTIE 3 : la scène. Le bloc « rig » à la fin est nécessaire au moteur.
+//
+// COMPOSANTS A POSER SUR LES ENTITES
+//  prenable="mode: libre"      on prend l'objet, il suit la main
+//     retour: true             il revient à sa place quand on le lâche
+//     attire: false            pris au laser, il garde sa distance (sinon il vient à 35 cm)
+//  prenable="mode: rotation"   l'objet tourne seulement autour de son axe
+//     axe: 1 0 0               axe, dans le repère de l'objet
+//     pas: 1                   cran en degrés (0 = continu)
+//  prenable="mode: glisse"     l'objet glisse seulement le long d'un rail
+//     axe: 1 0 0               direction, dans le repère du parent
+//     min / max / pas          course en mètres, depuis la position de départ
+//  rayon: 0.2                  distance de prise à la main (tous les modes)
+//  bouton-vr="texte: OK; couleur: #2f7fd0; largeur: 0.4"
+//  texte-vr="value: Bonjour; width: 1; height: 0.3; taille: 0.06"
+//     texte dessiné par le navigateur : accents, θ, ², °, ∥ acceptés ; \n = ligne
+//
+// EVENEMENTS (addEventListener)
+//  sur un objet  : prise, lache {main}, reglage {angle, glisse}
+//  sur un bouton : appui {main}
+//  sur la scène  : bouton-a, bouton-b {main}, remise-a-zero (B/Y tenu 1,5 s)
+//
+// EN JAVASCRIPT
+//  el.components.prenable.angle / .glisse     valeurs actuelles
+//  el.components.prenable.regler({ angle: 30, glisse: 0.1 })
+//  el.components.prenable.remettre()          retour à l'état de départ
+//
+// REGLES QUEST 3 (vérifiées sur le TP Molécules)
+//  - boutons lus à chaque image dans la session XR, pas d'événements triggerdown
+//  - la session : renderer.xr.getSession() (scene.xrSession n'existe pas)
+//  - laser aligné sur targetRaySpace, sinon il pointe de travers
+//  - ne pas créer d'entités en cours de jeu : les prévoir et jouer sur visible
+//  - matériaux transparents : depthWrite: false
+// ====================================================================
+
+// ################ PARTIE 1 : MOTEUR DES MANETTES ################
+
+// ============ OBJET PRENABLE ============
+AFRAME.registerComponent('prenable', {
+  schema: {
+    mode: { default: 'libre', oneOf: ['libre', 'rotation', 'glisse'] },
+    axe: { type: 'vec3', default: { x: 1, y: 0, z: 0 } },
+    min: { default: -Infinity }, max: { default: Infinity }, pas: { default: 0 },
+    retour: { default: false }, attire: { default: true }, rayon: { default: 0.2 }
+  },
+  init: function () {
+    var o = this.el.object3D;
+    this.p0 = o.position.clone(); this.q0 = o.quaternion.clone();
+    this.angle = 0; this.glisse = 0;
+    this.tenuPar = null;
+    marquerCibles(this.el);
+  },
+  // place l'objet à l'angle (degrés) et à la position de glissière (mètres) voulus
+  regler: function (v) {
+    var d = this.data, o = this.el.object3D, a = this._a || (this._a = new THREE.Vector3());
+    var q = this._q || (this._q = new THREE.Quaternion());
+    var angle = v.angle === undefined ? this.angle : v.angle, gl = v.glisse === undefined ? this.glisse : v.glisse;
+    if (d.pas > 0 && d.mode === 'rotation') angle = Math.round(angle / d.pas) * d.pas;
+    if (d.pas > 0 && d.mode === 'glisse') gl = Math.round(gl / d.pas) * d.pas;
+    gl = Math.max(d.min, Math.min(d.max, gl));
+    if (angle === this.angle && gl === this.glisse) return;
+    this.angle = angle; this.glisse = gl;
+    a.copy(d.axe).normalize();
+    if (d.mode === 'rotation') o.quaternion.copy(this.q0).multiply(q.setFromAxisAngle(a, angle * Math.PI / 180));
+    if (d.mode === 'glisse') o.position.copy(this.p0).addScaledVector(a, gl);
+    this.el.emit('reglage', { angle: angle, glisse: gl }, false);
+  },
+  remettre: function () {
+    if (this.tenuPar) this.tenuPar.lacher();
+    if (this.data.mode === 'libre') { this.el.object3D.position.copy(this.p0); this.el.object3D.quaternion.copy(this.q0); }
+    else this.regler({ angle: 0, glisse: 0 });
+  }
+});
+
+// Rend visibles au laser une entité et tout ce qu'elle contient
+function marquerCibles(el) {
+  function f() {
+    el.classList.add('cible');
+    el.querySelectorAll('*').forEach(function (e) { e.classList.add('cible'); });
+  }
+  if (el.hasLoaded) f(); else el.addEventListener('loaded', f, { once: true });
+}
+
+// ============ TEXTE (dessiné sur un canvas) ============
+function dessinerTexte(ctx, w, h, d, px) {
+  ctx.clearRect(0, 0, w, h);
+  if (d.fond) { ctx.fillStyle = d.fond; ctx.fillRect(0, 0, w, h); }
+  var lignes = String(d.value).replace(/\\n/g, '\n').split('\n'), m = px * 0.5;
+  ctx.fillStyle = d.color; ctx.textAlign = d.align; ctx.textBaseline = 'middle';
+  ctx.font = '600 ' + px + 'px Roboto, "Segoe UI", Arial, sans-serif';
+  var x = d.align === 'left' ? m : d.align === 'right' ? w - m : w / 2;
+  for (var i = 0; i < lignes.length; i++)
+    ctx.fillText(lignes[i], x, h / 2 + (i - (lignes.length - 1) / 2) * px * 1.3, w - 2 * m);
+}
+AFRAME.registerComponent('texte-vr', {
+  schema: {
+    value: { default: '' }, width: { default: 1 }, height: { default: 0.25 }, taille: { default: 0.06 },
+    color: { default: '#ffffff' }, fond: { default: '' }, align: { default: 'center' }
+  },
+  update: function (old) {
+    var d = this.data, R = Math.min(600, 2048 / Math.max(d.width, d.height));   // pixels par mètre
+    if (d.width !== old.width || d.height !== old.height) {
+      this.remove();
+      this.cv = document.createElement('canvas');
+      this.cv.width = Math.round(d.width * R); this.cv.height = Math.round(d.height * R);
+      this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+      this.el.setObject3D('texte', new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height),
+        new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthWrite: false })));
+    }
+    dessinerTexte(this.cv.getContext('2d'), this.cv.width, this.cv.height, d, d.taille * R);
+    this.tex.needsUpdate = true;
+  },
+  remove: function () {
+    var m = this.el.getObject3D('texte');
+    if (!m) return;
+    m.geometry.dispose(); m.material.dispose(); this.tex.dispose(); this.el.removeObject3D('texte');
+  }
+});
+
+// ============ BOUTON (laser + gâchette, ou main proche + gâchette) ============
+AFRAME.registerComponent('bouton-vr', {
+  schema: { texte: { default: 'OK' }, couleur: { type: 'color', default: '#2f7fd0' }, largeur: { default: 0.4 }, hauteur: { default: 0.12 } },
+  init: function () { this.dernier = -1e9; marquerCibles(this.el); },
+  update: function () {
+    var d = this.data;
+    this.el.setAttribute('geometry', { primitive: 'box', width: d.largeur, height: d.hauteur, depth: 0.03 });
+    this.el.setAttribute('material', { color: d.couleur });
+    if (!this.lbl) { this.lbl = document.createElement('a-entity'); this.lbl.object3D.position.z = 0.017; this.el.appendChild(this.lbl); }
+    this.lbl.setAttribute('texte-vr', { value: d.texte, width: d.largeur, height: d.hauteur, taille: d.hauteur * 0.42 });
+  },
+  appuyer: function (main) {
+    var t = performance.now();
+    if (t - this.dernier < 400) return false;      // anti double appui
+    this.dernier = t;
+    this.el.emit('appui', { main: main }, false);
+    return true;
+  },
+  tick: function (t, dt) {
+    var c = performance.now() - this.dernier < 150 ? 0.4 : 1, s = this.el.object3D.scale;
+    s.z += (c - s.z) * Math.min(1, dt / 40);
+  }
+});
+
+// ============ UNE MAIN : prendre, tenir, lâcher ============
+function Main(el, nom, manettes) {
+  this.el = el; this.nom = nom; this.m = manettes; this.gp = null;
+  this.tenu = null; this.avec = ''; this.survol = null;
+  this.wasT = this.wasG = this.wasA = this.wasB = false; this.tB = 0;
+  this.rel = new THREE.Matrix4(); this.qPrec = new THREE.Quaternion();
+  this.C = new THREE.Vector3(); this.axe = new THREE.Vector3(); this.u = new THREE.Vector3(); this.v = new THREE.Vector3();
+  this.o = new THREE.Vector3(); this.d = new THREE.Vector3(); this.pos = new THREE.Vector3(); this.q = new THREE.Quaternion();
+  this.t1 = new THREE.Vector3(); this.t2 = new THREE.Vector3(); this.q1 = new THREE.Quaternion(); this.m1 = new THREE.Matrix4(); this.m2 = new THREE.Matrix4();
+}
+Main.prototype = {
+  vibrer: function (force, ms) {
+    try { var h = this.gp && this.gp.hapticActuators && this.gp.hapticActuators[0]; if (h) h.pulse(force, ms); } catch (e) {}
+  },
+  // position de la main, origine et direction du laser, dans le monde
+  lirePose: function () {
+    var h = this.el.object3D; h.updateWorldMatrix(true, false);
+    h.getWorldPosition(this.pos); h.getWorldQuaternion(this.q);
+    var r = this.el.components.raycaster;
+    if (r) { this.o.copy(r.data.origin).applyMatrix4(h.matrixWorld); this.d.copy(r.data.direction).normalize().applyQuaternion(this.q); }
+  },
+  // ce que la main touche, sinon ce que le laser vise : { type, comp, pres }
+  chercher: function () {
+    var i, el, c, dist, best = null, bd = Infinity, w = this.t1, pc = PCMODE.actif();
+    if (!pc) {
+      var bts = document.querySelectorAll('[bouton-vr]');
+      for (i = 0; i < bts.length; i++) {
+        if (!visible(bts[i].object3D)) continue;
+        if (bts[i].object3D.getWorldPosition(w).distanceTo(this.pos) < 0.09) return { type: 'bouton', comp: bts[i].components['bouton-vr'], pres: true };
+      }
+      var obs = document.querySelectorAll('[prenable]');
+      for (i = 0; i < obs.length; i++) {
+        el = obs[i]; c = el.components.prenable;
+        if (!c || !visible(el.object3D)) continue;
+        dist = el.object3D.getWorldPosition(w).distanceTo(this.pos);
+        if (dist < c.data.rayon && dist < bd) { bd = dist; best = c; }
+      }
+      if (best) return { type: 'objet', comp: best, pres: true };
+    }
+    var r = this.el.components.raycaster, its = (r && r.intersections) || [];
+    for (i = 0; i < its.length; i++) {
+      if (!visible(its[i].object)) continue;
+      for (var o = its[i].object; o; o = o.parent) {
+        if (!o.el || !o.el.components) continue;
+        if (o.el.components['bouton-vr']) return { type: 'bouton', comp: o.el.components['bouton-vr'], pres: false };
+        if (o.el.components.prenable) return { type: 'objet', comp: o.el.components.prenable, pres: false };
+      }
+    }
+    return null;
+  },
+  prendre: function (hit, avec) {
+    var c = hit.comp, o = c.el.object3D, d = c.data, pc = PCMODE.actif();
+    if (c.tenuPar) c.tenuPar.lacher(true);         // passage d'une main à l'autre
+    this.tenu = c; this.avec = avec; c.tenuPar = this;
+    o.updateWorldMatrix(true, false);
+    if (d.mode === 'libre') {
+      this.rel.copy(this.el.object3D.matrixWorld).invert().multiply(o.matrixWorld);
+      if (!hit.pres && !pc && d.attire) {          // pris au laser : il vient à 35 cm devant la main
+        this.t1.copy(this.o).addScaledVector(this.d, 0.35); this.el.object3D.worldToLocal(this.t1);
+        this.rel.setPosition(this.t1);
+      }
+    } else if (d.mode === 'rotation') {
+      o.getWorldPosition(this.C);
+      this.axe.copy(d.axe).normalize().applyQuaternion(o.getWorldQuaternion(this.q1)).normalize();
+      this.u.set(0, 1, 0); if (Math.abs(this.axe.y) > 0.9) this.u.set(1, 0, 0);
+      this.u.addScaledVector(this.axe, -this.u.dot(this.axe)).normalize(); this.v.crossVectors(this.axe, this.u);
+      this.brut = c.angle; this.qPrec.copy(this.q);
+      // main sur le bord : on fait tourner la couronne ; au centre ou au laser : on tourne le poignet
+      var a = this.angleBord();
+      this.bord = (pc || hit.pres) && a !== null; this.aPrec = a;
+      this.sens = this.d.dot(this.axe) < 0 ? -1 : 1;
+    } else {
+      o.parent.getWorldQuaternion(this.q1);
+      this.axe.copy(d.axe).normalize().applyQuaternion(this.q1).normalize();
+      o.getWorldPosition(this.C); this.g0 = c.glisse; this.loin = pc || !hit.pres;
+      this.s0 = this.surRail() || 0;
+    }
+    this.vibrer(0.4, 40);
+    c.el.emit('prise', { main: this.nom }, false);
+  },
+  // angle de la main (ou de la souris) autour de l'axe ; null si trop près du centre
+  angleBord: function () {
+    var p = this.t1;
+    if (PCMODE.actif()) {
+      var k = this.d.dot(this.axe); if (Math.abs(k) < 0.05) return null;
+      p.copy(this.o).addScaledVector(this.d, this.t2.copy(this.C).sub(this.o).dot(this.axe) / k);
+    } else p.copy(this.pos);
+    p.sub(this.C);
+    var x = p.dot(this.u), y = p.dot(this.v);
+    return x * x + y * y < 0.0016 ? null : Math.atan2(y, x);
+  },
+  // abscisse de la main, ou du point visé, le long du rail
+  surRail: function () {
+    if (!this.loin) return this.t1.copy(this.pos).sub(this.C).dot(this.axe);
+    var w = this.t1.copy(this.C).sub(this.o), b = this.axe.dot(this.d), den = 1 - b * b;
+    return den < 0.03 ? null : (b * this.d.dot(w) - this.axe.dot(w)) / den;
+  },
+  tenir: function () {
+    var c = this.tenu, o = c.el.object3D, a, da;
+    if (c.data.mode === 'libre') {
+      this.m1.copy(this.el.object3D.matrixWorld).multiply(this.rel);
+      o.parent.updateWorldMatrix(true, false);
+      this.m2.copy(o.parent.matrixWorld).invert().multiply(this.m1).decompose(o.position, o.quaternion, this.t1);
+    } else if (c.data.mode === 'rotation') {
+      if (this.bord) { a = this.angleBord(); da = a === null || this.aPrec === null ? 0 : a - this.aPrec; this.aPrec = a; }
+      else {
+        this.q1.copy(this.qPrec).invert().premultiply(this.q); this.qPrec.copy(this.q);
+        da = this.sens * 2 * Math.atan2(this.q1.x * this.d.x + this.q1.y * this.d.y + this.q1.z * this.d.z, this.q1.w);
+      }
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      this.brut += da * 180 / Math.PI; c.regler({ angle: this.brut });
+    } else {
+      a = this.surRail(); if (a !== null) c.regler({ glisse: this.g0 + a - this.s0 });
+    }
+  },
+  lacher: function (transfert) {
+    var c = this.tenu; if (!c) return;
+    this.tenu = null; c.tenuPar = null;
+    if (c.data.mode === 'libre' && c.data.retour && !transfert) c.remettre();
+    c.el.emit('lache', { main: this.nom }, false);
+  },
+  image: function (gp, dt) {
+    var b = (gp && gp.buttons) || [], sc = this.m.el.sceneEl;
+    function on(i) { return !!b[i] && (b[i].pressed || b[i].value > 0.5); }
+    var T = on(0), G = on(1), A = on(4), B = on(5);
+    this.gp = gp; this.lirePose();
+    if (this.tenu && !(this.avec === 'T' ? T : G)) this.lacher();
+    var hit = this.tenu ? null : this.chercher();
+    if (hit && ((T && !this.wasT) || (G && !this.wasG && hit.type === 'objet'))) {
+      if (hit.type === 'bouton') { if (hit.comp.appuyer(this.nom)) this.vibrer(0.5, 40); }
+      else this.prendre(hit, T && !this.wasT ? 'T' : 'G');
+    }
+    if (this.tenu) this.tenir();
+    this.survol = this.tenu || (hit && hit.comp) || null;
+    if (A && !this.wasA) sc.emit('bouton-a', { main: this.nom }, false);
+    if (B && !this.wasB) sc.emit('bouton-b', { main: this.nom }, false);
+    if (B) {
+      this.tB += dt;
+      if (this.tB > 1500 && this.tB < 1e6) { this.tB = 1e6; this.vibrer(0.8, 150); this.m.remettreTout(); }
+    } else this.tB = 0;
+    var s = this.el.querySelector('a-sphere'), col = T || G ? '#00ff00' : this.nom === 'gauche' ? '#ff4444' : '#4444ff';
+    if (s && col !== this.col) { s.setAttribute('color', col); this.col = col; }
+    this.wasT = T; this.wasG = G; this.wasA = A; this.wasB = B;
+  }
+};
+function visible(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+
+// ============ MANETTES (à poser sur le rig) ============
+AFRAME.registerComponent('manettes', {
+  schema: { vitesse: { default: 2 }, rotation: { default: 1.5 }, hauteur: { default: true } },
+  init: function () {
+    this.G = new Main(document.querySelector('#left-hand'), 'gauche', this);
+    this.D = new Main(document.querySelector('#right-hand'), 'droite', this);
+    this.eclaires = []; this.n = 0;
+    this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.mv = new THREE.Vector3();
+    this.mA = new THREE.Matrix4(); this.mB = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3();
+  },
+  remettreTout: function () {
+    document.querySelectorAll('[prenable]').forEach(function (e) { e.components.prenable.remettre(); });
+    this.el.sceneEl.emit('remise-a-zero', null, false);
+  },
+  tick: function (t, dt) {
+    var sc = this.el.sceneEl, xr = sc.renderer && sc.renderer.xr, ses = xr && xr.getSession(), g = null, d = null;
+    dt = Math.min(dt || 16, 100);
+    if (ses && ses.inputSources) {
+      for (var i = 0; i < ses.inputSources.length; i++) {
+        var src = ses.inputSources[i];
+        if (!src.gamepad) continue;
+        if (src.handedness === 'left') g = src.gamepad;
+        if (src.handedness === 'right') d = src.gamepad;
+      }
+      if (this.n++ % 20 === 0) this.alignerLasers(ses, sc);
+      this.deplacer(g, d, dt / 1000);
+    }
+    var pc = PCMODE.image(this, dt);
+    if (pc) { g = null; d = pc; }
+    this.G.image(g, dt); this.D.image(d, dt);
+    this.eclairer();
+  },
+  stick: function (gp, k) {
+    var a = gp && gp.axes, v = a ? (a.length > 3 ? a[k + 2] : a[k]) || 0 : 0;
+    return Math.abs(v) > 0.15 ? v : 0;
+  },
+  // joystick gauche : avancer ; joystick droit : tourner et monter / descendre
+  deplacer: function (g, d, s) {
+    var x = this.stick(g, 0), y = this.stick(g, 1), r = this.stick(d, 0), h = this.data.hauteur ? this.stick(d, 1) : 0;
+    if (x || y || r || h) this.bouger(x, y, h, -r * this.data.rotation * s, s);
+  },
+  bouger: function (x, y, h, lacet, s) {
+    var rig = this.el.object3D, cam = this.el.sceneEl.camera, v = this.data.vitesse * s;
+    if (!cam) return;
+    this.v1.set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(this.q)); this.v1.y = 0; this.v1.normalize();   // devant
+    this.v2.set(-this.v1.z, 0, this.v1.x);                                                                       // droite
+    this.mv.set(0, -h * v, 0).addScaledVector(this.v1, -y * v).addScaledVector(this.v2, x * v);
+    rig.position.add(this.mv);
+    if (lacet) {                                   // on pivote autour de la tête, pas du centre du rig
+      rig.updateMatrixWorld(true); cam.getWorldPosition(this.v1);
+      rig.rotation.y += lacet; rig.updateMatrixWorld(true); cam.getWorldPosition(this.v2);
+      rig.position.x += this.v1.x - this.v2.x; rig.position.z += this.v1.z - this.v2.z;
+    }
+    rig.updateMatrixWorld(true);
+  },
+  // L'entité suit la poignée (gripSpace) ; le laser doit suivre la visée (targetRaySpace)
+  alignerLasers: function (ses, sc) {
+    var f = sc.frame, ref = sc.renderer.xr.getReferenceSpace();
+    if (!f || !ref) return;
+    for (var i = 0; i < ses.inputSources.length; i++) {
+      var s = ses.inputSources[i], main = s.handedness === 'left' ? this.G : s.handedness === 'right' ? this.D : null;
+      if (!main || !s.gripSpace) continue;
+      var pg = f.getPose(s.gripSpace, ref), pt = f.getPose(s.targetRaySpace, ref), r = main.el.components.raycaster;
+      if (!pg || !pt || !r) continue;
+      this.mA.fromArray(pg.transform.matrix).invert().multiply(this.mB.fromArray(pt.transform.matrix)).decompose(this.v1, this.q, this.s);
+      this.v2.set(0, 0, -1).applyQuaternion(this.q);
+      reglerLaser(main.el, this.v1, this.v2);
+    }
+  },
+  // l'objet touché, visé ou tenu s'éclaire
+  eclairer: function () {
+    var l = [this.G.survol, this.D.survol], i;
+    for (i = 0; i < 2; i++) { var a = this.eclaires[i]; if (a && l.indexOf(a) < 0) lueur(a, false); }
+    for (i = 0; i < 2; i++) if (l[i] && this.eclaires.indexOf(l[i]) < 0) lueur(l[i], true);
+    this.eclaires = l;
+  }
+});
+function reglerLaser(el, o, d) {
+  var r = el.components.raycaster; if (!r) return;
+  var a = r.data.origin, b = r.data.direction;
+  if (Math.abs(a.x - o.x) + Math.abs(a.y - o.y) + Math.abs(a.z - o.z) + Math.abs(b.x - d.x) + Math.abs(b.y - d.y) + Math.abs(b.z - d.z) > 0.002)
+    el.setAttribute('raycaster', { origin: { x: o.x, y: o.y, z: o.z }, direction: { x: d.x, y: d.y, z: d.z } });
+}
+function lueur(comp, oui) {
+  (function f(o) {
+    if (o !== comp.el.object3D && o.el && o.el.object3D === o && o.el.components && o.el.components.prenable) return;
+    if (o.isMesh && o.material && o.material.emissive) {
+      if (o.userData.em0 === undefined) o.userData.em0 = o.material.emissive.getHex();
+      o.material.emissive.setHex(oui ? 0x1f7a4a : o.userData.em0);
+    }
+    o.children.forEach(f);
+  })(comp.el.object3D);
+}
+
+// ============ MODE PC : la souris remplace la manette droite ============
+var PCMODE = (function () {
+  var pret = false, sc, cv, cam, D, G, mx = 0, my = 0, bG = false, bD = false, mil = false, maj = false, lx = 0, ly = 0, k = {};
+  var prof = 1.2, rotQ = new THREE.Quaternion(), q = new THREE.Quaternion(), qp = new THREE.Quaternion(), p = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, -1), O = new THREE.Vector3();
+  var rc = new THREE.Raycaster(), ndc = new THREE.Vector2(), ld = new THREE.Vector3();
+  var gp = { axes: [0, 0, 0, 0], buttons: [0, 1, 2, 3, 4, 5].map(function () { return { pressed: false, value: 0 }; }) };
+  function actif() { return pret && !sc.is('vr-mode'); }
+  function init(m) {
+    sc = m.el.sceneEl; cv = sc.canvas; cam = document.querySelector('[camera]'); D = m.D.el; G = m.G.el;
+    if (!cv || !cam || !cam.components['look-controls'] || !D.components.raycaster) return;
+    cam.setAttribute('look-controls', { mouseEnabled: false, touchEnabled: false });
+    cam.setAttribute('wasd-controls', 'enabled', false);
+    cv.style.cursor = 'crosshair';
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    window.addEventListener('mousemove', function (e) {
+      var r = cv.getBoundingClientRect(), dx = e.clientX - lx, dy = e.clientY - ly;
+      if (mil) regarder(dx * 0.005, dy * 0.005);
+      else if (maj && (bG || bD)) pivoter(dx * 0.01, dy * 0.01);
+      else { mx = (e.clientX - r.left) / r.width * 2 - 1; my = 1 - (e.clientY - r.top) / r.height * 2; }
+      lx = e.clientX; ly = e.clientY;
+    });
+    cv.addEventListener('mousedown', function (e) {
+      lx = e.clientX; ly = e.clientY;
+      if (e.button === 0) bG = true;
+      if (e.button === 1) { mil = true; e.preventDefault(); }
+      if (e.button === 2) bD = true;
+    });
+    window.addEventListener('mouseup', function (e) { if (e.button === 0) bG = false; if (e.button === 1) mil = false; if (e.button === 2) bD = false; });
+    cv.addEventListener('wheel', function (e) { if (!actif()) return; e.preventDefault(); prof = Math.max(0.3, Math.min(6, prof * (e.deltaY > 0 ? 0.92 : 1.08))); }, { passive: false });
+    window.addEventListener('keydown', function (e) { k[e.code] = true; maj = e.shiftKey; });
+    window.addEventListener('keyup', function (e) { k[e.code] = false; maj = e.shiftKey; });
+    window.addEventListener('blur', function () { k = {}; bG = bD = mil = maj = false; });
+    sc.addEventListener('enter-vr', function () { afficher(false); });
+    sc.addEventListener('exit-vr', function () { afficher(true); });
+    pret = true; afficher(actif());
+  }
+  function afficher(pc) {
+    document.querySelector('#aide-pc').style.display = pc ? 'block' : 'none';
+    G.object3D.visible = !pc; G.setAttribute('raycaster', 'enabled', !pc);
+    if (!pc) { D.object3D.position.set(0, 0, 0); D.object3D.quaternion.identity(); }
+  }
+  function regarder(a, b) {
+    var l = cam.components['look-controls'];
+    l.yawObject.rotation.y -= a; l.pitchObject.rotation.x = Math.max(-1.4, Math.min(1.4, l.pitchObject.rotation.x - b));
+  }
+  function pivoter(a, b) {
+    cam.object3D.getWorldQuaternion(q);
+    rotQ.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a));
+    rotQ.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(q), b));
+  }
+  // appelé à chaque image avant les mains ; renvoie une fausse manette, ou null en VR
+  function image(m, dt) {
+    if (!pret) init(m);
+    if (!actif()) return null;
+    var s = dt / 1000, main = m.D, i;
+    regarder(((k.ArrowRight ? 1 : 0) - (k.ArrowLeft ? 1 : 0)) * 1.6 * s, ((k.ArrowDown ? 1 : 0) - (k.ArrowUp ? 1 : 0)) * 1.2 * s);
+    var ax = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0), ay = (k.KeyS ? 1 : 0) - (k.KeyW ? 1 : 0);
+    if (ax || ay) m.bouger(ax, ay, 0, 0, s);
+    rc.setFromCamera(ndc.set(mx, my), sc.camera);
+    var dir = rc.ray.direction, appui = (bG || bD) && !main.wasT && !main.wasG;
+    if (appui) {
+      var its = D.components.raycaster.intersections || [], h = its.filter(function (x) { return visible(x.object); })[0];
+      prof = h ? h.distance : 1.2; rotQ.identity();
+    }
+    // la main va au point visé quand on tient, sinon elle reste à la caméra
+    p.copy(rc.ray.origin); if (appui || main.tenu) p.addScaledVector(dir, prof);
+    q.copy(rotQ).multiply(qp.setFromUnitVectors(Z, dir));
+    var par = D.object3D.parent; par.updateWorldMatrix(true, false);
+    ld.copy(dir).applyQuaternion(qp.copy(q).invert());
+    D.object3D.position.copy(par.worldToLocal(p));
+    D.object3D.quaternion.copy(par.getWorldQuaternion(qp).invert().multiply(q));
+    D.object3D.updateMatrixWorld(true);
+    reglerLaser(D, O, ld);
+    var e = [bG, bD, false, false, !!k.KeyE, !!k.KeyR];
+    for (i = 0; i < 6; i++) { gp.buttons[i].pressed = e[i]; gp.buttons[i].value = e[i] ? 1 : 0; }
+    return gp;
+  }
+  return { actif: actif, image: image };
+})();
+
+// ################ PARTIE 2 : LOGIQUE DU TP (diffraction, fentes d'Young, réseau) ################
+// Une seule fente : I(x) / I0 = sinc²(π b x / λD)      tache centrale L = 2λD / b
+// Deux fentes :
+// Laser -> bifente (largeur b, distance a entre les centres) -> écran à la distance D
+// I(x) / I0 = sinc²(π b x / λD) · cos²(π a x / λD)      interfrange i = λD / a
+// N fentes : cos²(φ) devient [ sin(Nφ) / (N sin φ) ]² avec φ = π a x / λD
+// Partie C, en lumière blanche ou avec une lampe à raies : chaque λ forme sa propre figure, et l'écran reçoit la somme
+// Réseau de n traits/mm, d = 1/n : sin θ = k λ / d, puis x = D tan θ (sans approximation des petits angles)
+// Différence de marche au point M : δ = F₂M - F₁M = a x / D
+
+// ---------- REGLAGES A ADAPTER AU MATERIEL ----------
+var TP = {
+  lambda: 532e-9,                          // longueur d'onde du laser (m)
+  b: [30, 60, 80, 100, 150, 200],          // largeurs des fentes (µm), 6 valeurs
+  a: [300, 400, 500],                      // distances entre centres (µm), 3 valeurs, toujours > b
+  bDepart: 60, aDepart: 300,
+  vues: [60, 20],                          // largeurs d'écran montrées sur le panneau (mm) : normale, zoom
+  vuesFente: [75, 25],                     // la même chose pour les étapes à une seule fente
+  bSerie: [30, 60, 100, 200],              // largeurs à mesurer avec une seule fente ; les autres sont en option
+  dFente: 2,                               // distance D de ces mesures (m)
+  bMesure: 30,                             // largeur conseillée pour mesurer (le plus de franges visibles)
+  serieD: [1, 1.25, 1.5, 1.75, 2],         // série 1 : i en fonction de D, avec a = aDepart
+  dSerie2: 2,                              // série 2 : i en fonction de a, à cette distance D (m)
+  inconnues: [250, 280, 320, 350, 380, 420, 450],   // écartements possibles du défi (µm)
+  minDefi: 4,                              // nombre de mesures demandé dans le défi
+  pointe: 0.2,                             // demi-largeur de pointé d'un curseur (mm), pour l'incertitude
+  // --- partie C : réseau, en lumière blanche ---
+  blanc: [400, 700],                       // étendue du spectre de la lumière blanche (nm)
+  nbFentes: [2, 3, 5, 10, 50],             // nombres de fentes éclairées, 5 valeurs
+  reseaux: [100, 300],                     // traits par mm, 2 valeurs
+  dReseau: 1,                              // distance D conseillée (m)
+  vuesBlanc: [40, 20],                     // largeurs d'écran montrées (mm) pour l'étape « N fentes »
+  vuesReseau: [750, 375],                  // la même chose pour les réseaux ; le grand écran fait 750 mm
+  // repères à pointer dans le spectre d'ordre 1 : nom, puis intervalle de λ admis (nm)
+  reperes: [['bord violet', 385, 415], ['vert', 495, 570], ['bord rouge', 680, 720]],
+  // lampes du défi : [λ (nm), éclat relatif] de leurs principales raies visibles
+  lampes: [
+    { nom: 'Hydrogène', raies: [[410.2, 0.35], [434.0, 0.5], [486.1, 0.8], [656.3, 1]] },
+    { nom: 'Hélium', raies: [[447.1, 0.6], [492.2, 0.4], [501.6, 0.7], [587.6, 1], [667.8, 0.7]] },
+    { nom: 'Mercure', raies: [[404.7, 0.5], [435.8, 0.9], [546.1, 1], [577.0, 0.6], [579.1, 0.6]] },
+    { nom: 'Cadmium', raies: [[467.8, 0.7], [480.0, 0.9], [508.6, 1], [643.8, 1]] },
+    { nom: 'Zinc', raies: [[468.0, 0.7], [472.2, 0.9], [481.1, 1], [636.2, 1]] }
+  ],
+  minRaies: 3,                             // nombre de raies à mesurer avant de répondre
+  raie: 0.5,                               // demi-largeur d'une raie sur l'écran (mm)
+  transparence: 0.12,                      // largeur d'une fente / pas : ne règle que la luminosité des ordres
+  pointeReseau: 1,                         // demi-largeur de pointé d'un curseur sur le grand écran (mm)
+  pointeD: 2,                              // demi-largeur de lecture de D sur la règle (mm)
+  tolerance: 3                             // écart accepté sur le résultat du défi (%)
+};
+// La course de l'écran (D de 1 à 2 m) se règle dans la scène : min / max de #ecran.
+var LG = 3.0;                              // largeur utile du panneau agrandi (m)
+var X_FENTES = -1.0;                       // position des fentes sur le banc (m)
+var MAX_MESURES = 12;
+var FENTE = 0, LARGEUR = 1, OBSERVER = 2, COMPRENDRE = 3, MESURER = 4, EXPLOITER = 5, DEFI = 6, NFENTES = 7, RESEAU = 8, DEFIR = 9;   // étapes
+var PARTIES = [
+  { nom: 'A. Diffraction', debut: FENTE, fin: LARGEUR },
+  { nom: 'B. Fentes d\'Young', debut: OBSERVER, fin: DEFI },
+  { nom: 'C. Réseau', debut: NFENTES, fin: DEFIR }
+];
+
+var $ = function (s) { return document.querySelector(s); };
+function fr(v, n) { var s = v.toFixed(n); if (Number(s) === 0) s = s.replace('-', ''); return s.replace('.', ',').replace('-', '−'); }
+function police(c, n) { c.font = '600 ' + n + 'px Roboto, "Segoe UI", Arial, sans-serif'; }
+var BLEU = '#5cc8ff', ORANGE = '#ff8a5c', JAUNE = '#ffe14a', VERT = '#4dff7a', AMBRE = '#ffb14a', BLANC = '#e8eef5', GRIS = '#b4c3d4';
+
+var ECH = 1;                               // agrandissement du texte du panneau en cours
+// Ecrit un texte avec retour à la ligne automatique ; renvoie l'ordonnée de la ligne suivante
+function ecrire(c, t, x, y, w, taille, coul) {
+  taille *= ECH; police(c, taille); c.fillStyle = coul || BLANC; c.textAlign = 'left'; c.textBaseline = 'top';
+  String(t).split('\n').forEach(function (par) {
+    var l = '';
+    par.split(' ').forEach(function (m) {
+      var e = l ? l + ' ' + m : m;
+      if (l && c.measureText(e).width > w) { c.fillText(l, x, y); y += taille * 1.28; l = m; } else l = e;
+    });
+    c.fillText(l, x, y); y += taille * 1.28;
+  });
+  return y;
+}
+// Pas de graduation « rond » (1, 2 ou 5 × 10ⁿ) pour un axe allant jusqu'à max
+function pasRond(max) { var r = max / 6, d = Math.pow(10, Math.floor(Math.log10(r))), k = r / d; return d * (k <= 1 ? 1 : k <= 2 ? 2 : k <= 5 ? 5 : 10); }
+function trait(c, x1, y1, x2, y2, coul, ep) { c.strokeStyle = coul; c.lineWidth = ep; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
+function cote(c, x1, x2, y, coul) {        // flèche double horizontale
+  trait(c, x1, y, x2, y, coul, 3);
+  [[x1, 1], [x2, -1]].forEach(function (p) { trait(c, p[0], y, p[0] + 10 * p[1], y - 7, coul, 3); trait(c, p[0], y, p[0] + 10 * p[1], y + 7, coul, 3); });
+}
+
+// Couleur d'une longueur d'onde (nm) : composantes linéaires, d'après les fonctions CIE 1931 (ajustement de Wyman)
+function couleurLambda(l) {
+  function g(m, a, b) { var t = (l - m) / (l < m ? a : b); return Math.exp(-t * t / 2); }
+  var X = 1.056 * g(599.8, 37.9, 31) + 0.362 * g(442, 16, 26.7) - 0.065 * g(501.1, 20.4, 26.2);
+  var Y = 0.821 * g(568.8, 46.9, 40.5) + 0.286 * g(530.9, 16.3, 31.1), Z = 1.217 * g(437, 11.8, 36) + 0.681 * g(459, 26, 13.8);
+  var c = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
+  c = c.map(function (v) { return Math.max(0, v); });
+  // éclat ramené à 1, un peu moins aux deux bords, pour que tout le spectre reste lisible
+  var m = Math.max(c[0], c[1], c[2], 1e-9), s = Math.min(1, 0.45 + 0.55 * Math.min((l - 395) / 35, (705 - l) / 45));
+  return c.map(function (v) { return v / m * Math.max(0.3, s); });
+}
+var COUL = [], SOMME = [0, 0, 0], PAS_L = 3;      // table tous les 1 nm, et blanc = somme du spectre par pas de 3 nm
+(function () {
+  for (var l = 380; l <= 720; l++) COUL[l] = couleurLambda(l);
+  for (l = TP.blanc[0]; l <= TP.blanc[1]; l += PAS_L) for (var j = 0; j < 3; j++) SOMME[j] += COUL[l][j];
+})();
+function teinte(l) { return COUL[Math.max(380, Math.min(720, Math.round(l)))]; }
+function octet(v) { return Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2)); }
+function css(c) { return 'rgb(' + octet(c[0]) + ',' + octet(c[1]) + ',' + octet(c[2]) + ')'; }
+
+// Plan sur lequel on dessine avec un canvas
+AFRAME.registerComponent('toile', {
+  schema: { width: { default: 1 }, height: { default: 1 }, px: { default: 640 }, additif: { default: false } },
+  init: function () {
+    var d = this.data;
+    this.cv = document.createElement('canvas');
+    this.cv.width = Math.round(d.width * d.px); this.cv.height = Math.round(d.height * d.px);
+    this.ctx = this.cv.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
+    var m = new THREE.MeshBasicMaterial({ map: this.tex });
+    if (d.additif) { m.transparent = true; m.depthWrite = false; m.blending = THREE.AdditiveBlending; }
+    this.el.setObject3D('mesh', new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height), m));
+  },
+  vider: function () { this.ctx.fillStyle = '#0b1624'; this.ctx.fillRect(0, 0, this.cv.width, this.cv.height); },
+  remove: function () {
+    var m = this.el.getObject3D('mesh');
+    m.geometry.dispose(); m.material.dispose(); this.tex.dispose(); this.el.removeObject3D('mesh');
+  }
+});
+
+// ---------- Etapes à prédictions : chaque question a sa manipulation ----------
+// conseil(v) : réglage à faire maintenant ; note(tp, v) : coche ce qui vient d'être essayé (v[1], v[2])
+var SENS = ['augmente', 'diminue', 'ne change pas'];
+function essaiD(tp, v) { if (tp.D() < 1.03) v[1] = true; if (tp.D() > 1.97) v[2] = true; }
+var QUESTIONS = {};
+QUESTIONS[FENTE] = [
+  { q: 'Une seule fente est éclairée. On l\'élargit (b augmente). Que fait la largeur L de la tache centrale ?', sujet: 'L ', rep: SENS, bonne: 1,
+    manip: 'À droite, choisissez b = 30 µm, puis b = 200 µm.', suivi: ['b = 30 µm', 'b = 200 µm'],
+    conseil: function (v) { return { b: v[1] ? 200 : 30 }; },
+    note: function (tp, v) { if (tp.b === 30) v[1] = true; if (tp.b === 200) v[2] = true; },
+    r: 'C\'est la diffraction : plus la fente est fine, plus la lumière s\'étale. L = 2λD / b.' },
+  { q: 'On éloigne l\'écran (D augmente). Que fait la largeur L de la tache centrale ?', sujet: 'L ', rep: SENS, bonne: 0,
+    manip: 'Gardez b = 100 µm. Attrapez le pied bleu de l\'écran et amenez-le à D = 1 m, puis à D = 2 m.', suivi: ['D = 1 m', 'D = 2 m'],
+    conseil: function () { return { b: 100 }; },
+    note: function (tp, v) { if (tp.b === 100) essaiD(tp, v); },
+    r: 'La lumière diffractée s\'écarte en éventail : L = 2λD / b est proportionnelle à D.' }
+];
+QUESTIONS[OBSERVER] = [
+  { q: 'On ouvre une 2ᵉ fente identique à côté de la première, sans changer b. Que devient la tache ?', sujet: '', rep: ['plus large', 'plus étroite', 'rayée de franges'], bonne: 2,
+    manip: 'À droite, appuyez sur « Ouvrir la 2ᵉ fente ». Vous pouvez la refermer pour comparer.', suivi: ['2ᵉ fente ouverte'],
+    conseil: function () { return { ouvrir: true }; },
+    note: function (tp, v) { if (tp.deux) v[1] = true; },
+    r: 'La tache garde la même largeur, mais des franges d\'interférences la découpent. La courbe orange est la figure d\'une seule fente : c\'est l\'enveloppe. b fixe l\'enveloppe, a fixe les franges.' },
+  { q: 'On éloigne l\'écran (D augmente). Que fait l\'interfrange i, la distance entre deux franges voisines ?', sujet: 'i ', rep: SENS, bonne: 0,
+    manip: 'Gardez a = 300 µm. Amenez l\'écran à D = 1 m, puis à D = 2 m.', suivi: ['D = 1 m', 'D = 2 m'],
+    conseil: function () { return { b: 60, a: 300 }; },
+    note: function (tp, v) { if (tp.a === 300 && tp.deux) essaiD(tp, v); },
+    r: 'i = λD / a : l\'interfrange est proportionnel à la distance D.' },
+  { q: 'On écarte les deux fentes l\'une de l\'autre (a augmente). Que fait l\'interfrange i ?', sujet: 'i ', rep: SENS, bonne: 1,
+    manip: 'Gardez b = 60 µm. À droite, choisissez a = 300 µm, puis a = 500 µm.', suivi: ['a = 300 µm', 'a = 500 µm'],
+    conseil: function (v) { return { b: 60, a: v[1] ? 500 : 300 }; },
+    note: function (tp, v) { if (tp.b === 60 && tp.deux) { if (tp.a === 300) v[1] = true; if (tp.a === 500) v[2] = true; } },
+    r: 'i = λD / a : des fentes plus écartées donnent des franges plus serrées. L\'enveloppe orange, elle, n\'a pas bougé, car b n\'a pas changé.' }
+];
+
+QUESTIONS[NFENTES] = [
+  { q: 'Le laser est remplacé par une lumière blanche, qui contient toutes les couleurs. De quelle couleur est la frange du centre ?', sujet: '', rep: ['bleue', 'blanche', 'rouge'], bonne: 1,
+    manip: 'Choisissez N = 2. Observez le centre, puis les bords. Les courbes montrent trois des couleurs du blanc.', suivi: ['N = 2'],
+    conseil: function () { return { nf: 2 }; },
+    note: function (tp, v) { if (tp.nf === 2) v[1] = true; },
+    r: 'Au centre, δ = 0 pour toutes les couleurs : elles sont toutes en phase et redonnent du blanc. Sur les côtés, x = kλD / a dépend de λ, donc les couleurs se décalent et se mélangent.' },
+  { q: 'On éclaire de plus en plus de fentes (N augmente). Que font les couleurs ?', sujet: 'elles ', rep: ['se mélangent', 'se séparent', 'ne bougent pas'], bonne: 1,
+    manip: 'Choisissez N = 2, puis N = 50. Comparez la figure et les trois courbes.', suivi: ['N = 2', 'N = 50'],
+    conseil: function (v) { return { nf: v[1] ? 50 : 2 }; },
+    note: function (tp, v) { if (tp.nf === 2) v[1] = true; if (tp.nf === 50) v[2] = true; },
+    r: 'Les pics gardent leur place mais leur largeur diminue comme 1/N : ceux de deux couleurs voisines ne se recouvrent plus. C\'est toute l\'utilité d\'un réseau : séparer les longueurs d\'onde.' },
+  { q: 'Dans chaque spectre, quelle couleur est la plus éloignée du centre ?', sujet: 'le ', rep: ['violet', 'vert', 'rouge'], bonne: 2,
+    manip: 'Gardez N = 50 et regardez le premier spectre à droite du centre. Le bouton Zoom peut aider.', suivi: ['N = 50'],
+    conseil: function () { return { nf: 50 }; },
+    note: function (tp, v) { if (tp.nf === 50) v[1] = true; },
+    r: 'x = kλD / a augmente avec λ : le rouge (700 nm) est plus dévié que le violet (400 nm). C\'est l\'inverse d\'un prisme.' }
+];
+
+AFRAME.registerComponent('tp-young', {
+  init: function () {
+    var self = this;
+    this.b = TP.bDepart; this.a = TP.aDepart; this.vue = 0; this.etape = 0; this.theorie = false;
+    this.nf = 2; this.n = TP.reseaux[0];   // nombre de fentes, puis réseau (traits/mm)
+    this.mesuresR = []; this.mesuresDefiR = [];
+    this.repere = -1;                      // couleur pointée, à choisir à chaque mesure
+    this.lampe = -1;                       // lampe mystère
+    this.fiche = '';                       // panneau central : '' = figure, 'menu', 'cours', 'mesures'
+    this.courbe = 0;                       // 0 : i(D), 1 : i(1/a)
+    this.iq = 0; this.choix = -1; this.corrige = false; this.vus = {};
+    this.deux = false;                     // 2ᵉ fente ouverte (étape « Deux fentes »)
+    this.buts = [false, false, false];     // étape 2
+    this.N = 0;   // N = 0 : pas encore compté pour la mesure en cours
+    this.mesures = []; this.mesuresL = []; this.mesuresDefi = []; this.message = ''; this.resultat = false;
+    this.inconnue = 0; this.reponse = 300; this.verdict = ''; this.effacer = 0;
+    this.charger(); if (!this.inconnue) this.tirer(); if (this.lampe < 0) this.tirerR();
+    this.fiche = 'menu';                   // on commence par le choix de la partie
+
+    this.ecran = $('#ecran'); this.M = $('#point-m'); this.A = $('#curseur-a'); this.B = $('#curseur-b');
+    this.trait = document.createElement('canvas'); this.trait.width = 1920; this.trait.height = 1;
+    this.eventail = this.creerEventail(); this.el.setObject3D('eventail', this.eventail);
+    this.rayons = this.creerRayons(); this.el.setObject3D('rayons', this.rayons);
+
+    function appui(id, f) { $(id).addEventListener('appui', function () { f(); self.maj(); }); }
+    TP.b.forEach(function (v, i) { $('#b' + i).setAttribute('bouton-vr', 'texte', v + ' µm'); appui('#b' + i, function () { self.b = v; }); });
+    TP.a.forEach(function (v, i) { $('#a' + i).setAttribute('bouton-vr', 'texte', v + ' µm'); appui('#a' + i, function () { if (v !== self.a) self.oublierN('a'); self.a = v; }); });
+    PARTIES.forEach(function (x, i) { appui('#partie' + i, function () { self.aller(x.debut); }); });
+    appui('#btn-menu', function () { self.fiche = 'menu'; self.message = ''; });
+    TP.nbFentes.forEach(function (v, i) { $('#f' + i).setAttribute('bouton-vr', 'texte', 'N = ' + v); appui('#f' + i, function () { self.nf = v; }); });
+    TP.reseaux.forEach(function (v, i) { $('#t' + i).setAttribute('bouton-vr', 'texte', v + ' traits/mm'); appui('#t' + i, function () { self.n = v; self.message = ''; }); });
+    TP.reperes.forEach(function (r, i) { appui('#c' + i, function () { self.repere = i; self.message = ''; }); });
+    TP.lampes.forEach(function (l, i) { $('#l' + i).setAttribute('bouton-vr', 'texte', l.nom); appui('#l' + i, function () { self.repondre(i); }); });
+    appui('#btn-lampe', function () { self.tirerR(); self.message = 'Nouvelle lampe : recommencez les mesures.'; self.sauver(); });
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].forEach(function (i) { appui('#etape' + i, function () { self.aller(i); }); });
+    [0, 1, 2].forEach(function (i) {
+      appui('#rep' + i, function () { if (!self.corrige) { if (self.choix < 0) self.vus = {}; self.choix = i; } });
+    });
+    appui('#btn-suite', function () {
+      if (!self.corrige) self.corrige = true;
+      else if (self.iq === QUESTIONS[self.etape].length - 1) self.aller(self.etape + 1);
+      else { self.iq++; self.choix = -1; self.corrige = false; self.deux = true; }
+    });
+    appui('#btn-ouvrir', function () { self.deux = !self.deux; });
+    appui('#n-moins', function () { self.N = Math.max(0, self.N - 1); });
+    appui('#n-plus', function () { self.N = Math.min(40, self.N + 1); });
+    appui('#n-plus5', function () { self.N = Math.min(40, self.N + 5); });
+    appui('#btn-enregistrer', function () { self.verdict = ''; self.enregistrer(); });
+    ['#btn-verifier', '#btn-verifier-l', '#btn-verifier-r'].forEach(function (id) { appui(id, function () { self.resultat = !self.resultat; }); });
+    appui('#btn-cours', function () { self.fiche = self.fiche === 'cours' ? '' : 'cours'; });
+    appui('#btn-mesures', function () { self.fiche = self.fiche === 'mesures' ? '' : 'mesures'; });
+    appui('#btn-courbe', function () { self.courbe = 1 - self.courbe; });
+    appui('#btn-csv', function () { self.exporter(); });
+    appui('#btn-derniere', function () { self.liste().pop(); self.message = 'Dernière mesure effacée.'; self.sauver(); });
+    appui('#btn-tout', function () {       // deux appuis en moins de 4 s
+      var t = performance.now();
+      if (t - self.effacer < 4000) { self.liste().length = 0; self.effacer = 0; self.message = 'Mesures effacées.'; self.sauver(); }
+      else { self.effacer = t; setTimeout(function () { self.maj(); }, 4100); }
+    });
+    [[0, -10], [1, -1], [2, 1], [3, 10]].forEach(function (p) {
+      appui('#r' + p[0], function () { self.reponse = Math.max(50, Math.min(900, self.reponse + p[1])); self.verdict = ''; });
+    });
+    appui('#btn-valider', function () { self.valider(); });
+    appui('#btn-nouvelle', function () {
+      self.tirer(); self.message = 'Nouvelle bifente : recommencez les mesures.';
+      self.N = 0; self.sauver();
+    });
+    appui('#btn-zoom', function () { self.zoomer(1 - self.vue); });
+    appui('#btn-theorie', function () { self.theorie = !self.theorie; });
+    appui('#btn-zero', function () { $('#rig').components.manettes.remettreTout(); });
+
+    this.ecran.addEventListener('reglage', function () { self.oublierN('D'); self.maj(); });
+    this.M.addEventListener('reglage', function () { self.dessinerGauche(); });
+    [this.A, this.B].forEach(function (e) { e.addEventListener('reglage', function () { self.message = ''; if (self.etape === DEFIR) self.verdict = ''; self.dessinerGauche(); }); });
+    // remise à zéro du banc : les mesures enregistrées sont conservées
+    this.el.sceneEl.addEventListener('remise-a-zero', function () {
+      self.b = self.etape === DEFI ? TP.bMesure : TP.bDepart; self.a = TP.aDepart; self.nf = 2; self.vue = 0; self.theorie = false; if (self.fiche !== 'menu') self.fiche = ''; self.N = 0; self.message = '';
+      self.maj();
+    });
+    window.addEventListener('resize', cadrer);
+    this.el.sceneEl.addEventListener('exit-vr', cadrer);
+    // enregistrement de fichier fourni par la page d'artefact, s'il existe
+    if (window.claude && window.claude.use) window.claude.use('downloads').then(function (d) { self.dl = d; }, function () {});
+    function debut() { cadrer(); self.dessinerRegle(); self.maj(); }
+    if (this.el.sceneEl.hasLoaded) debut(); else this.el.sceneEl.addEventListener('loaded', debut);
+  },
+
+  // ----- grandeurs physiques (en mètres) -----
+  fentes: function () { return this.etape <= LARGEUR || (this.etape === OBSERVER && !this.deux) ? 1 : 2; },
+  reseau: function () { return this.etape >= RESEAU; },
+  traits: function () { return this.n; },  // traits/mm
+  blanche: function () { return this.etape >= NFENTES; },
+  // position x (mm) de l'ordre k pour λ (nm) : sin θ = k n λ, puis x = D tan θ ; null si l'ordre n'existe pas
+  xOrdre: function (k, l) { var s = k * this.n * l * 1e-6; return Math.abs(s) < 1 ? this.D() * 1e3 * s / Math.sqrt(1 - s * s) : null; },
+  eclat: function (k) { var u = Math.PI * k * TP.transparence; return k ? Math.pow(Math.sin(u) / u, 2) : 1; },
+  // figure de N fentes pour une seule longueur d'onde (nm), x en m
+  nFentes: function (x, l) {
+    var f = Math.PI * this.a * 1e-6 * x / (l * 1e-9 * this.D()), s = Math.sin(f), u = f * this.b / this.a, e = Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u, r = Math.abs(s) < 1e-7 ? 1 : Math.sin(this.nf * f) / (this.nf * s);
+    return e * e * r * r;
+  },
+  // lumière reçue en x (m) : composantes linéaires [r, v, b], puis intensité totale c[3]
+  lumiere: function (x) {
+    var c = [0, 0, 0, 0], X = x * 1e3, D = this.D() * 1e3, k, l, I, t, j, w = TP.raie;
+    function plus(q, i) { for (j = 0; j < 3; j++) c[j] += q[j] * i; c[3] += i; }
+    if (this.etape === NFENTES) {
+      for (l = TP.blanc[0]; l <= TP.blanc[1]; l += PAS_L) { I = this.nFentes(x, l); for (j = 0; j < 3; j++) c[j] += COUL[l][j] * I / SOMME[j]; }
+      // pose adaptée : plus N est grand, plus la lumière de chaque spectre est répartie finement
+      I = Math.pow(this.nf / 2, 0.75); for (j = 0; j < 3; j++) c[j] *= I;
+    } else if (this.etape === RESEAU) {
+      // spectre continu : à chaque ordre k, la longueur d'onde qui arrive en x est λ = sin θ / (k n)
+      var s = Math.abs(X) / Math.sqrt(X * X + D * D);
+      for (k = 1; k <= 25; k++) { l = s / (k * this.n * 1e-6); if (l < TP.blanc[0]) break; if (l <= TP.blanc[1]) plus(teinte(l), this.eclat(k)); }
+      if (Math.abs(X) < 8) plus([1, 1, 1], Math.exp(-2 * X * X / 4));
+    } else this.lignes.forEach(function (o) { t = (X - o.x) / w; if (t > -4 && t < 4) plus(o.c, o.I * Math.exp(-2 * t * t)); });
+    return c;
+  },
+  // raies de la lampe mystère visibles sur l'écran, tous ordres confondus
+  calculerRaies: function () {
+    var self = this, L = [], M = TP.vuesReseau[0] / 2;
+    TP.lampes[this.lampe].raies.forEach(function (r) {
+      for (var k = -20; k <= 20; k++) { var x = self.xOrdre(k, r[0]); if (x !== null && Math.abs(x) <= M) L.push({ k: k, x: x, I: r[1] * self.eclat(k), c: teinte(r[0]) }); }
+    });
+    return L;
+  },
+  vues: function () { return this.etape <= LARGEUR ? TP.vuesFente : this.reseau() ? TP.vuesReseau : this.etape === NFENTES ? TP.vuesBlanc : TP.vues; },
+  champ: function () { return this.vues()[this.vue]; },                      // mm d'écran montrés sur le panneau
+  D: function () { return this.ecran.object3D.position.x - X_FENTES; },
+  ecart: function () { return this.etape === DEFI ? this.inconnue : this.a; },   // µm
+  interfrange: function () { return TP.lambda * this.D() / (this.ecart() * 1e-6) * 1e3; },   // mm
+  enveloppe: function (x) {
+    var u = Math.PI * this.b * 1e-6 * x / (TP.lambda * this.D());
+    return Math.abs(u) < 1e-9 ? 1 : Math.pow(Math.sin(u) / u, 2);
+  },
+  intensite: function (x) {                // laser : une ou deux fentes
+    return this.enveloppe(x) * (this.fentes() === 1 ? 1 : Math.pow(Math.cos(Math.PI * this.ecart() * 1e-6 * x / (TP.lambda * this.D())), 2));
+  },
+  // position (mm sur l'écran) d'une poignée du panneau agrandi
+  enMm: function (e) { return e.object3D.position.x * this.champ() / LG; },
+  AB: function () { return Math.abs(this.enMm(this.B) - this.enMm(this.A)); },
+
+  // change l'agrandissement ; les poignées gardent leur position en mm si elle reste visible
+  zoomer: function (v) {
+    var self = this, l = [this.M, this.A, this.B], mm = l.map(function (e) { return self.enMm(e); });
+    this.vue = v;
+    l.forEach(function (e, i) {
+      var c = e.components.prenable;
+      if (c.tenuPar) c.tenuPar.lacher();
+      c.regler({ glisse: mm[i] * LG / self.champ() - c.p0.x });
+    });
+  },
+
+  // ----- déroulement -----
+  aller: function (i) {
+    this.etape = i; this.N = 0; this.message = ''; this.verdict = ''; this.resultat = false; this.effacer = 0;
+    this.iq = 0; this.choix = -1; this.corrige = false; this.vus = {};
+    this.fiche = i === EXPLOITER ? 'mesures' : '';
+    if (i === OBSERVER) { this.deux = false; this.b = 60; this.a = 300; }
+    if (i === COMPRENDRE) { this.b = TP.bMesure; this.a = TP.aDepart; }   // figure la plus lisible pour déplacer M
+    if (i === DEFI) { this.b = TP.bMesure; this.reponse = 300; }
+    if (i === NFENTES) { this.b = 60; this.a = 300; this.nf = 2; this.vue = 0; this.ecran.components.prenable.regler({ glisse: 0.5 }); }
+    if (i === DEFIR) this.n = TP.reseaux[TP.reseaux.length - 1];
+    this.repere = -1;
+    if (i === DEFI || i === DEFIR) this.theorie = false;
+    if (this.reseau()) { this.vue = 0; this.ecran.components.prenable.regler({ glisse: TP.dReseau - 1.5 }); }
+  },
+  question: function () { var l = QUESTIONS[this.etape]; return l ? l[this.iq] : null; },
+  essaye: function () { var v = this.vus; return this.question().suivi.every(function (s, k) { return v[k + 1]; }); },
+  // réglages conseillés à l'instant (boutons orange)
+  conseil: function () {
+    var q = this.question(), m;
+    if (q) return this.corrige || this.choix < 0 ? {} : q.conseil(this.vus);
+    if (this.etape === LARGEUR) { m = this.manquantesL()[0]; return { b: m }; }
+    if (this.etape === RESEAU) { m = this.manquantesR()[0]; return m ? { n: m.n, c: m.c } : {}; }
+    if (this.etape === COMPRENDRE) return { b: TP.bMesure, a: TP.aDepart };
+    if (this.etape === MESURER) { m = this.manquantes()[0]; return { b: TP.bMesure, a: m ? m.a : undefined }; }
+    if (this.etape === DEFI) return { b: TP.bMesure };
+    return {};
+  },
+  noter: function () {                     // réglages essayés pendant la question en cours
+    if (this.choix >= 0 && this.question()) this.question().note(this, this.vus);
+  },
+
+  // ----- relevés -----
+  // N dépend de D, de a et des curseurs : il est à recompter pour chaque mesure
+  oublierN: function (quoi) {
+    if (this.N) { this.N = 0; this.message = quoi + ' a changé : recomptez N.'; }
+  },
+  liste: function () {
+    if (this.etape === DEFIR) return this.mesuresDefiR;
+    if (this.etape >= NFENTES) return this.mesuresR;
+    return this.etape === DEFI ? this.mesuresDefi : this.etape <= LARGEUR ? this.mesuresL : this.mesures;
+  },
+  chercherMesure: function (l, D, a) { return l.filter(function (m) { return Math.abs(m.D - D) < 0.004 && (a === undefined || m.a === a); })[0]; },
+  prevues: function () {
+    return TP.serieD.map(function (d) { return { D: d, a: TP.aDepart, s: 1 }; })
+      .concat(TP.a.filter(function (a) { return a !== TP.aDepart; }).map(function (a) { return { D: TP.dSerie2, a: a, s: 2 }; }));
+  },
+  manquantes: function () { var self = this; return this.prevues().filter(function (p) { return !self.chercherMesure(self.mesures, p.D, p.a); }); },
+  manquantesL: function () {
+    var l = this.mesuresL;
+    return TP.bSerie.filter(function (b) { return !l.some(function (m) { return m.b === b && Math.abs(m.D - TP.dFente) < 0.004; }); });
+  },
+  manquantesR: function () {
+    var l = this.mesuresR, r = [];
+    TP.reseaux.forEach(function (n) { TP.reperes.forEach(function (x, c) { if (!l.some(function (m) { return m.n === n && m.c === c; })) r.push({ n: n, c: c }); }); });
+    return r;
+  },
+  enregistrerR: function () {              // A et B sur la même couleur, dans les deux spectres d'ordre 1 : x = AB / 2
+    var l = this.liste(), defi = this.etape === DEFIR, D = Math.round(this.D() * 100) / 100, ab = this.AB(), c = defi ? null : this.repere, n = this.n;
+    var x = ab / 2, t = x / (D * 1e3), th = Math.atan(t), s = Math.sin(th), lam = s / (n * 1e-6), old, r;
+    if (ab < 5) { this.message = 'Écartez d\'abord les curseurs A et B.'; return; }
+    if (!defi && c < 0) { this.message = 'Choisissez d\'abord ci-dessous la couleur que vous pointez.'; return; }
+    if (Math.abs(this.enMm(this.A) + this.enMm(this.B)) > 5) { this.message = 'A et B ne sont pas symétriques par rapport au centre : pointez la même couleur de chaque côté.'; return; }
+    if (defi && (lam < 390 || lam > 720)) { this.message = 'Cette position ne correspond pas à l\'ordre 1. Pointez les raies les plus proches du centre.'; return; }
+    old = l.filter(function (m) { return defi ? Math.abs(m.l - lam) < 2.5 : m.n === n && m.c === c; })[0];
+    if (!old && l.length >= MAX_MESURES) { this.message = 'Tableau plein : effacez une mesure.'; return; }
+    // u(sin θ) : pointé des deux curseurs et lecture de D
+    var ux = Math.SQRT2 * TP.pointeReseau / Math.sqrt(3) / 2 / (D * 1e3) * Math.pow(Math.cos(th), 3), uD = s * Math.pow(Math.cos(th), 2) * TP.pointeD / Math.sqrt(3) / (D * 1e3), u = Math.sqrt(ux * ux + uD * uD);
+    var m = { n: n, c: c, D: D, AB: ab, x: x, t: t, th: th * 180 / Math.PI, s: s, u: u, l: lam, ul: u / (n * 1e-6) };
+    if (old) l[l.indexOf(old)] = m; else l.push(m);
+    l.sort(function (p, q) { return defi ? p.l - q.l : p.n - q.n || p.c - q.c; });
+    r = defi ? null : TP.reperes[c];
+    if (r && (lam < r[1] || lam > r[2])) this.message = 'Enregistré, mais cette position ne semble pas être celle du ' + r[0] + ' à l\'ordre 1. Vérifiez, puis enregistrez à nouveau.';
+    else this.message = (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : ' + (defi ? 'λ = ' + fr(lam, 1) + ' nm.' : 'θ = ' + fr(m.th, 2) + '°. Choisissez la couleur suivante.');
+    this.repere = -1; this.sauver();
+  },
+  tirerR: function () {
+    var a = this.lampe, n = TP.lampes.length, i = Math.floor(Math.random() * (a < 0 ? n : n - 1));
+    this.lampe = a >= 0 && i >= a ? i + 1 : i; this.mesuresDefiR = []; this.verdict = '';
+  },
+  repondre: function (i) {
+    var v = TP.lampes[this.lampe];
+    if (this.mesuresDefiR.length < TP.minRaies) this.verdict = 'Mesurez d\'abord au moins ' + TP.minRaies + ' raies.';
+    else if (i === this.lampe) this.verdict = 'Bravo ! C\'est bien la lampe : ' + v.nom.toLowerCase() + '. Ses raies : ' + v.raies.map(function (r) { return fr(r[0], 1); }).join(' ; ') + ' nm.';
+    else this.verdict = 'Ce n\'est pas la lampe : ' + TP.lampes[i].nom.toLowerCase() + '. Comparez chaque λ mesurée avec le tableau de droite.';
+  },
+  enregistrerL: function () {              // une seule fente : L = AB
+    var l = this.mesuresL, D = Math.round(this.D() * 100) / 100, ab = this.AB(), b = this.b, th = 2 * TP.lambda * this.D() / (b * 1e-6) * 1e3;
+    if (ab < 0.5) { this.message = 'Écartez d\'abord les curseurs A et B.'; return; }
+    var old = l.filter(function (m) { return m.b === b && Math.abs(m.D - D) < 0.004; })[0];
+    if (!old && l.length >= MAX_MESURES) { this.message = 'Tableau plein : effacez une mesure.'; return; }
+    var m = { D: D, b: b, L: ab, u: Math.SQRT2 * TP.pointe / Math.sqrt(3) };
+    if (old) l[l.indexOf(old)] = m; else l.push(m);
+    if (Math.abs(ab / th - 1) > 0.08) this.message = 'Enregistré, mais le résultat est surprenant : A et B doivent être sur les deux premiers minimums, de chaque côté du centre. Corrigez, puis enregistrez à nouveau.';
+    else this.message = (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : L = ' + fr(ab, 1) + ' mm.';
+    this.sauver();
+  },
+  enregistrer: function () {
+    if (this.etape === LARGEUR) { this.enregistrerL(); return; }
+    if (this.reseau()) { this.enregistrerR(); return; }
+    var l = this.liste(), D = Math.round(this.D() * 100) / 100, ab = this.AB(), a = this.etape === DEFI ? null : this.a;
+    if (ab < 0.5) { this.message = 'Écartez d\'abord les curseurs A et B.'; return; }
+    if (!this.N) { this.message = 'Comptez d\'abord N pour cette mesure, puis réglez-le ci-dessous.'; return; }
+    var i = ab / this.N, th = this.interfrange(), old;
+    old = l.filter(function (m) { return Math.abs(m.D - D) < 0.004 && m.a === a; })[0];
+    if (!old && l.length >= MAX_MESURES) { this.message = 'Tableau plein : effacez une mesure.'; return; }
+    var m = { D: D, a: a, b: this.b, AB: ab, N: this.N, i: i, u: Math.SQRT2 * TP.pointe / Math.sqrt(3) / this.N };
+    if (old) l[l.indexOf(old)] = m; else l.push(m);
+    if (Math.abs(i / th - 1) > 0.08) this.message = 'Enregistré, mais le résultat est surprenant : recomptez N, le nombre d\'interfranges entre A et B, puis enregistrez à nouveau.';
+    else this.message = (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : i = ' + fr(i, 2) + ' mm. Recomptez N pour la suivante.';
+    this.N = 0;
+    this.sauver();
+  },
+  // droite y = p x passant par l'origine (moindres carrés) ; u(p) propagée depuis les u(i)
+  droite: function (pts) {
+    var sxy = 0, sxx = 0, su = 0;
+    pts.forEach(function (q) { sxy += q.x * q.y; sxx += q.x * q.x; su += q.x * q.x * q.u * q.u; });
+    return pts.length < 2 ? null : { p: sxy / sxx, u: Math.sqrt(su) / sxx };
+  },
+  serie: function () {                     // points de la courbe affichée
+    var defi = this.etape === DEFI, inv = !defi && this.courbe === 1;
+    if (this.etape <= LARGEUR) return this.mesuresL.filter(function (m) { return Math.abs(m.D - TP.dFente) < 0.004; }).map(function (m) { return { x: 1000 / m.b, y: m.L, u: m.u }; });
+    return this.liste().filter(function (m) { return defi || (inv ? Math.abs(m.D - TP.dSerie2) < 0.004 : m.a === TP.aDepart); })
+      .map(function (m) { return { x: inv ? 1000 / m.a : m.D, y: m.i, u: m.u }; });
+  },
+  tirer: function () {
+    var a = this.inconnue, l = TP.inconnues.filter(function (v) { return v !== a; });
+    this.inconnue = l[Math.floor(Math.random() * l.length)];
+    this.mesuresDefi = []; this.reponse = 300; this.verdict = '';
+  },
+  valider: function () {
+    var f = this.droite(this.serie()), ref = this.inconnue, ec = 100 * (this.reponse - ref) / ref;
+    if (!f || this.mesuresDefi.length < TP.minDefi) { this.verdict = 'Faites d\'abord au moins ' + TP.minDefi + ' mesures, à des distances D différentes.'; return; }
+    var u = TP.lambda / (f.p * 1e-3) * 1e6 * f.u / f.p;
+    if (Math.abs(ec) <= TP.tolerance) this.verdict = 'Bravo ! Valeur du fabricant : ' + ref + ' µm. Votre écart : ' + fr(ec, 1) + ' %, avec u(a) ≈ ' + fr(Math.max(u, 0.5), 1) + ' µm.';
+    else this.verdict = 'Pas encore : l\'écart dépasse ' + TP.tolerance + ' %. Vérifiez N pour chaque mesure, puis a = λ / p avec p en m par m.';
+  },
+  sauver: function () {
+    try { localStorage.setItem('tp-young-mesures', JSON.stringify({ m: this.mesures, l: this.mesuresL, d: this.mesuresDefi, a: this.inconnue, w: this.mesuresR, dw: this.mesuresDefiR, lampe: this.lampe })); } catch (e) {}
+  },
+  charger: function () {
+    try {
+      var s = JSON.parse(localStorage.getItem('tp-young-mesures'));
+      if (s && Array.isArray(s.m) && Array.isArray(s.d) && TP.inconnues.indexOf(s.a) >= 0) { this.mesures = s.m; this.mesuresL = Array.isArray(s.l) ? s.l : []; this.mesuresDefi = s.d; this.inconnue = s.a; }
+      if (s && Array.isArray(s.w) && Array.isArray(s.dw) && TP.lampes[s.lampe]) { this.mesuresR = s.w; this.mesuresDefiR = s.dw; this.lampe = s.lampe; }
+    } catch (e) {}
+  },
+  csv: function () {
+    var L = ['Série;D (m);a (µm);b (µm);AB (mm);N;i (mm);u(i) (mm);L (mm);u(L) (mm);n (traits/mm);Couleur;x (mm);x/D;θ (°);sin θ;λ (nm);u(λ) (nm)'];
+    function v(x, n) { return x.toFixed(n).replace('.', ','); }
+    function lignes(l, nom) { l.forEach(function (m) { L.push([nom, v(m.D, 2), m.a === null ? 'inconnu' : m.a, m.b, v(m.AB, 2), m.N, v(m.i, 3), v(m.u, 3), '', '', '', '', '', '', '', '', '', ''].join(';')); }); }
+    this.mesuresL.forEach(function (m) { L.push(['Une fente', v(m.D, 2), '', m.b, '', '', '', '', v(m.L, 2), v(m.u, 3), '', '', '', '', '', '', '', ''].join(';')); });
+    function reseaux(l, nom) { l.forEach(function (m) { L.push([nom, v(m.D, 2), '', '', v(m.AB, 1), '', '', '', '', '', m.n, m.c === null ? '' : TP.reperes[m.c][0], v(m.x, 1), v(m.t, 4), v(m.th, 2), v(m.s, 4), v(m.l, 1), v(m.ul, 1)].join(';')); }); }
+    lignes(this.mesures, 'Deux fentes'); lignes(this.mesuresDefi, 'Défi bifente');
+    reseaux(this.mesuresR, 'Lumière blanche'); reseaux(this.mesuresDefiR, 'Lampe mystère');
+    return '\ufeff' + L.join('\r\n') + '\r\n';
+  },
+  exporter: function () {
+    var self = this, t = this.csv(), nom = 'mesures-tp-ondes.csv';
+    if (!this.mesuresL.length && !this.mesures.length && !this.mesuresDefi.length && !this.mesuresR.length && !this.mesuresDefiR.length) { this.message = 'Aucune mesure à exporter.'; return; }
+    if (this.el.sceneEl.is('vr-mode')) { this.message = 'Vos mesures sont gardées dans ce navigateur. Quittez le mode VR, puis exportez.'; return; }
+    function fini(m) { self.message = m; self.maj(); }
+    if (this.dl) { this.dl.save({ filename: nom, data: t }).then(function () { fini('Fichier ' + nom + ' enregistré.'); }, function () { fini('Export annulé ou refusé.'); }); return; }
+    if (window.claude) { this.message = 'Export indisponible ici : utilisez le fichier HTML du TP.'; return; }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = nom;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    this.message = 'Export demandé : ' + nom + '.';
+  },
+
+  // ----- mise à jour générale -----
+  maj: function () {
+    var self = this, D = this.D(), e = this.etape, defi = e === DEFI, une = e <= LARGEUR, qu = this.question(), res = this.reseau(), defiR = e === DEFIR, releve = e === LARGEUR || e === MESURER || defi || res, menu = this.fiche === 'menu', i;
+    this.lignes = defiR ? this.calculerRaies() : [];
+    function montrer(id, oui) { $(id).object3D.visible = !!oui; }
+    function texte(id, t) { $(id).setAttribute('bouton-vr', 'texte', t); }
+    function couleur(id, c) { $(id).setAttribute('bouton-vr', 'couleur', c); }
+    this.noter();
+    var k = this.conseil();
+    // vert : choisi ; orange : conseillé maintenant ; bleu : disponible
+    TP.b.forEach(function (v, n) { couleur('#b' + n, v === self.b ? '#1f9d55' : v === k.b ? '#d9822b' : '#2f5f90'); });
+    TP.a.forEach(function (v, n) { couleur('#a' + n, v === self.a ? '#1f9d55' : v === k.a ? '#d9822b' : '#2f5f90'); });
+    TP.nbFentes.forEach(function (v, n) { couleur('#f' + n, v === self.nf ? '#1f9d55' : v === k.nf ? '#d9822b' : '#2f5f90'); });
+    TP.reseaux.forEach(function (v, n) { couleur('#t' + n, v === self.n ? '#1f9d55' : v === k.n ? '#d9822b' : '#2f5f90'); });
+    var part = PARTIES.filter(function (x) { return e >= x.debut && e <= x.fin; })[0];
+    for (i = 0; i < 10; i++) { couleur('#etape' + i, i === e ? '#1f9d55' : '#2f5f90'); montrer('#etape' + i, !menu && i >= part.debut && i <= part.fin); }
+    montrer('#menu', menu); montrer('#btn-menu', !menu); montrer('#commandes', !menu); montrer('#cote-gauche', !menu); montrer('#cote-droit', !menu);
+    if (menu) this.dessinerMenu();
+
+    var franges = this.fiche === '';
+    montrer('#panneau', franges); montrer('#fiche-cours', this.fiche === 'cours'); montrer('#fiche-mesures', this.fiche === 'mesures');
+    montrer('#point-m', franges && e === COMPRENDRE);
+    montrer('#curseur-a', franges && releve); montrer('#curseur-b', franges && releve);
+    // une poignée cachée ne doit pas rester en main
+    [this.M, this.A, this.B].forEach(function (x) { var c = x.components.prenable; if (!x.object3D.visible && c.tenuPar) c.tenuPar.lacher(); });
+    montrer('#zone-predire', !!qu); montrer('#zone-releve', releve); montrer('#zone-exploiter', e === EXPLOITER);
+    montrer('#zone-n', releve && !une && !res); montrer('#zone-couleur', e === RESEAU);
+    TP.reperes.forEach(function (r, n) { couleur('#c' + n, n === self.repere ? '#1f9d55' : n === k.c ? '#d9822b' : '#2f5f90'); });
+    montrer('#btn-verifier-l', une); montrer('#btn-verifier-r', e === RESEAU);
+    montrer('#zone-b', e < NFENTES); montrer('#zone-nf', e === NFENTES); montrer('#zone-reseau', res); montrer('#zone-lampes', defiR);
+    montrer('#zone-a', !defi && e > LARGEUR && e < NFENTES); montrer('#btn-ouvrir', e === OBSERVER);
+    texte('#btn-ouvrir', this.deux ? 'Fermer la 2ᵉ fente' : 'Ouvrir la 2ᵉ fente'); couleur('#btn-ouvrir', k.ouvrir && !this.deux ? '#d9822b' : '#6a4fb0'); montrer('#zone-defi', defi);
+    montrer('#btn-suite', qu && (this.corrige || (this.choix >= 0 && this.essaye())));
+    texte('#btn-suite', !this.corrige ? 'Voir la correction' : qu && this.iq === QUESTIONS[e].length - 1 ? 'Étape suivante' : 'Question suivante');
+    if (qu) for (i = 0; i < 3; i++) { texte('#rep' + i, qu.rep[i]); couleur('#rep' + i, this.corrige && i === qu.bonne ? '#1f9d55' : i === this.choix ? '#b8860b' : '#2f5f90'); }
+
+    texte('#btn-cours', this.fiche === 'cours' ? 'Voir la figure' : 'Fiche de cours');
+    texte('#btn-mesures', this.fiche === 'mesures' ? 'Voir la figure' : 'Mes mesures');
+    texte('#btn-zoom', this.vue ? 'Vue large' : 'Zoom ×' + fr(this.vues()[0] / this.vues()[1], 0));
+    montrer('#btn-theorie', !defi && !defiR && e !== NFENTES); texte('#btn-theorie', this.theorie ? 'Cacher la théorie' : 'Voir la théorie');
+    montrer('#btn-courbe', !defi && !une && e < NFENTES); texte('#btn-courbe', this.courbe ? 'Voir i(D)' : 'Voir i(1/a)');
+    texte('#btn-verifier', this.resultat ? 'Cacher la correction' : 'Vérifier mon calcul');
+    texte('#btn-verifier-r', this.resultat ? 'Cacher λ' : 'Vérifier mes λ'); texte('#btn-verifier-l', this.resultat ? 'Cacher λ' : 'Vérifier λ');
+    texte('#btn-tout', performance.now() - this.effacer < 4000 && this.effacer ? 'Appuyer encore' : 'Tout effacer');
+
+    $('#etiquette-fentes').setAttribute('texte-vr', 'value', res ? 'Réseau\n' + this.n + ' traits/mm' : e === NFENTES ? this.nf + ' fentes\na = ' + this.a + ' µm' : this.fentes() === 1 ? '1 fente\nb = ' + this.b + ' µm' : 'b = ' + this.b + ' µm\na = ' + (defi ? '?' : this.a + ' µm'));
+    $('#etiquette-ecran').setAttribute('texte-vr', 'value', 'D = ' + fr(D, 2) + ' m');
+    // faisceau diffracté : s'ouvre jusqu'aux premiers zéros de l'enveloppe, à l'échelle
+    this.eventail.scale.set(D, 1, TP.lambda * D / (this.b * 1e-6));
+    $('#etiquette-source').setAttribute('texte-vr', 'value', defiR ? 'Lampe\nmystère' : this.blanche() ? 'Lumière\nblanche' : 'Laser\n' + fr(TP.lambda * 1e9, 0) + ' nm');
+    $('#faisceau').setAttribute('material', 'color', this.blanche() ? '#ffffff' : '#20ff50'); this.eventail.material.color.set(this.blanche() ? '#ffffff' : '#20ff50');
+    this.eventail.visible = !res; this.rayons.visible = res;
+    montrer('#ecran-petit', !res); montrer('#ecran-grand', res); montrer('#figure-reelle', !res); montrer('#figure-reseau', res);
+    if (res) this.reglerRayons();
+    if (this.fiche === 'cours') { if (e >= NFENTES) this.dessinerCoursReseau(); else this.dessinerCours(); }
+    this.dessinerEcran(); this.dessinerGauche(); this.dessinerDroite();
+    if (franges) this.dessinerPanneau();
+    if (this.fiche === 'mesures') this.dessinerMesures();
+  },
+
+  // ----- panneau de gauche : que faire maintenant -----
+  dessinerGauche: function () {
+    var t = $('#gauche').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height, m = 36, w = W - 2 * m, y;
+    t.vider();
+    var titres = ['A1. Une seule fente : la diffraction', 'A2. Mesurer la tache centrale L', 'B1. Deux fentes : les franges', 'B2. Comprendre les franges', 'B3. Mesurer l\'interfrange i', 'B4. Exploiter les mesures', 'B5. Défi : écartement inconnu', 'C1. Lumière blanche et N fentes', 'C2. Mesurer les couleurs', 'C3. Défi : lampe mystère'];
+    y = ecrire(c, titres[this.etape], m, 26, w, 48, JAUNE) + 8;
+    ECH = [1.15, 1.12, 1.12, 1, 1.12, 1.2, 1.2, 1.12, 1.08, 1.2][this.etape];     // l'étape B2 est la plus dense
+    [this.gQuestion, this.gLargeur, this.gQuestion, this.gComprendre, this.gMesurer, this.gExploiter, this.gDefi, this.gQuestion, this.gReseau, this.gDefiR][this.etape].call(this, c, m, y, w, W, H);
+    ECH = 1;
+    t.tex.needsUpdate = true;
+  },
+  coche: function (c, x, y, w, t, ok, taille) { return ecrire(c, (ok ? '✓ ' : '○ ') + t, x, y, w, taille || 34, ok ? VERT : BLANC); },
+  gQuestion: function (c, m, y, w) {
+    var q = this.question(), v = this.vus, self = this;
+    y = ecrire(c, 'Question ' + (this.iq + 1) + ' / ' + QUESTIONS[this.etape].length, m, y, w, 32, GRIS) + 4;
+    y = ecrire(c, q.q, m, y, w, 42) + 22;
+    if (this.choix < 0) { ecrire(c, 'Donnez d\'abord votre prédiction avec les boutons ci-dessous. Vous la testerez ensuite sur le banc.', m, y, w, 36, GRIS); return; }
+    if (this.corrige) {
+      y = ecrire(c, (this.choix === q.bonne ? 'Prédiction juste : ' : 'Prédiction à revoir : ') + q.sujet + q.rep[q.bonne] + '.', m, y, w, 42, this.choix === q.bonne ? VERT : AMBRE) + 12;
+      ecrire(c, q.r, m, y, w, 38); return;
+    }
+    y = ecrire(c, 'Votre prédiction : ' + q.sujet + q.rep[this.choix] + '. À tester maintenant :', m, y, w, 36, GRIS) + 8;
+    y = ecrire(c, q.manip, m, y, w, 38, AMBRE) + 16;
+    q.suivi.forEach(function (s, k) { y = self.coche(c, m, y, w, s, v[k + 1], 38); });
+    if (this.essaye()) ecrire(c, 'Comparez avec votre prédiction, puis demandez la correction.', m, y + 12, w, 36, GRIS);
+  },
+  gLargeur: function (c, m, y, w, W) {
+    var self = this, s = this.manquantesL(), f = this.droite(this.serie()), y1, y2, l, u;
+    function fait(b) { return s.indexOf(b) < 0 && self.mesuresL.some(function (q) { return q.b === b && Math.abs(q.D - TP.dFente) < 0.004; }); }
+    if (s.length) {
+      y = ecrire(c, 'À régler : b = ' + s[0] + ' µm, D = ' + fr(TP.dFente, 2) + ' m.', m, y, w, 38, AMBRE) + 6;
+      y = ecrire(c, '① Placez A et B sur les deux premiers minimums, à gauche et à droite du centre.\n② La distance AB est la largeur L de la tache.\n③ Enregistrez, puis changez b.', m, y, w, 33) + 12;
+    } else {
+      y = ecrire(c, 'Série complète. Ouvrez « Mes mesures » : L est tracée en fonction de 1/b.', m, y, w, 36, VERT) + 6;
+      y = ecrire(c, 'Théorie : L = 2λD × (1/b), donc la pente vaut p = 2λD.', m, y, w, 34, BLEU) + 4;
+      y = ecrire(c, 'Pente lue : p = ' + fr(f.p, 3) + ' mm². Calculez λ, puis vérifiez.', m, y, w, 34, JAUNE) + 12;
+    }
+    ecrire(c, 'À mesurer', m, y, w / 2, 32, GRIS); ecrire(c, 'En option', W / 2 + 20, y, w / 2, 32, GRIS); y += 44; y1 = y2 = y;
+    TP.b.forEach(function (b) {
+      if (TP.bSerie.indexOf(b) >= 0) y1 = self.coche(c, m, y1, w / 2, 'b = ' + b + ' µm', fait(b), 32);
+      else y2 = self.coche(c, W / 2 + 20, y2, w / 2, 'b = ' + b + ' µm', self.mesuresL.some(function (q) { return q.b === b && Math.abs(q.D - TP.dFente) < 0.004; }), 32);
+    });
+    y = ecrire(c, 'L = AB = ' + fr(this.AB(), 2) + ' mm', m, y1 + 14, w, 38, JAUNE) + 8;
+    if (this.resultat) {
+      if (!f) ecrire(c, 'Il faut au moins deux mesures à D = ' + fr(TP.dFente, 2) + ' m.', m, y, w, 32, AMBRE);
+      else { l = f.p / (2 * TP.dFente) * 1000; u = l * f.u / f.p; ecrire(c, 'λ = p / 2D = ' + fr(l, 0) + ' nm, avec u(λ) ≈ ' + fr(Math.max(u, 1), 0) + ' nm. Laser : ' + fr(TP.lambda * 1e9, 0) + ' nm. Suite : partie B, depuis le menu.', m, y, w, 32, VERT); }
+    } else if (this.message) ecrire(c, this.message, m, y, w, 30, VERT);
+  },
+  gComprendre: function (c, m, y, w, W, H) {
+    var xm = this.enMm(this.M), del = this.a * 1e-6 * xm * 1e-3 / this.D(), p = del / TP.lambda, i, x;
+    y = ecrire(c, 'La lumière arrive au point M par deux chemins : F₁M (bleu) et F₂M (orange).', m, y, w, 33) + 2;
+    y = ecrire(c, 'δ (« delta »), la différence de marche, est la longueur que l\'un des chemins a en plus de l\'autre.', m, y, w, 33, JAUNE);
+
+    // schéma des trajets, écartement très exagéré
+    var h = 270, yc = y + 18 + h / 2, e = 78, F1 = [100, yc - e], F2 = [100, yc + e], X = W * 0.5;
+    var Mp = [X, yc - 2 * xm / this.champ() * (h / 2 - 12)];
+    trait(c, 100, yc - h / 2, 100, F1[1] - 12, GRIS, 8); trait(c, 100, F1[1] + 12, 100, F2[1] - 12, GRIS, 8); trait(c, 100, F2[1] + 12, 100, yc + h / 2, GRIS, 8);
+    trait(c, X, yc - h / 2, X, yc + h / 2, GRIS, 6);
+    trait(c, F1[0], F1[1], Mp[0], Mp[1], BLEU, 4); trait(c, F2[0], F2[1], Mp[0], Mp[1], ORANGE, 4);
+    var r1 = Math.hypot(X - 100, Mp[1] - F1[1]), r2 = Math.hypot(X - 100, Mp[1] - F2[1]);
+    var L = r2 >= r1 ? F2 : F1, S = r2 >= r1 ? F1 : F2, k = Math.min(r1, r2) / Math.max(r1, r2), K = [X + (L[0] - X) * k, Mp[1] + (L[1] - Mp[1]) * k];
+    if (Math.abs(r2 - r1) > 3) {
+      c.setLineDash([8, 8]); trait(c, S[0], S[1], K[0], K[1], GRIS, 2); c.setLineDash([]);
+      trait(c, L[0], L[1], K[0], K[1], JAUNE, 12);
+      police(c, 38); c.fillStyle = JAUNE; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('δ', (L[0] + K[0]) / 2 + 8, (L[1] + K[1]) / 2 + (L === F2 ? 34 : -34));
+    }
+    c.fillStyle = JAUNE; c.beginPath(); c.arc(Mp[0], Mp[1], 11, 0, 7); c.fill();
+    police(c, 32); c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillText('M', X + 18, Mp[1]);
+    c.textAlign = 'right'; c.fillStyle = BLEU; c.fillText('F₁', 84, F1[1]); c.fillStyle = ORANGE; c.fillText('F₂', 84, F2[1]);
+
+    // lecture
+    var kp = Math.round(p), ec = Math.abs(p - kp), etat, coul, tx = W * 0.57, tw = W - tx - 20, yt = y + 22;
+    if (ec < 0.06) {
+      if (this.enveloppe(xm * 1e-3) < 0.01) { etat = 'Ordre ' + fr(kp, 0) + ' éteint par la diffraction'; coul = AMBRE; }
+      else { etat = 'Frange brillante : δ est un nombre entier de λ'; coul = VERT; }
+    } else if (ec > 0.44) { etat = 'Frange sombre : δ tombe à une demi-longueur d\'onde'; coul = '#ff7a8a'; }
+    else { etat = 'Entre deux franges'; coul = GRIS; }
+    yt = ecrire(c, 'x = ' + fr(xm, 2) + ' mm', tx, yt, tw, 34);
+    yt = ecrire(c, 'δ = a x / D = ' + fr(del * 1e6, 2) + ' µm', tx, yt, tw, 34, JAUNE);
+    yt = ecrire(c, 'soit δ = ' + fr(p, 2) + ' λ', tx, yt, tw, 34, JAUNE) + 8;
+    ecrire(c, etat, tx, yt, tw, 34, coul);
+
+    // δ compté en longueurs d'onde
+    y = yc + h / 2 + 18;
+    y = ecrire(c, 'δ compté en longueurs d\'onde (1 case = 1 λ)', m, y, w, 28, GRIS) + 4;
+    var n = Math.max(6, Math.ceil(Math.abs(p))), cw = Math.min(100, w / n);
+    c.fillStyle = JAUNE; c.fillRect(m, y, Math.abs(p) * cw, 30); c.strokeStyle = BLANC; c.lineWidth = 2;
+    for (i = 0; i < n; i++) c.strokeRect(m + i * cw, y, cw, 30);
+    y += 44;
+    // les deux ondes en M et leur somme
+    y = ecrire(c, 'Les deux ondes en M                              Leur somme', m, y, w, 28, GRIS);
+    var y0 = y + 48, am = 21, lg = W * 0.38;
+    function onde(xg, f, col) { c.strokeStyle = col; c.lineWidth = 4; c.beginPath(); for (i = 0; i <= lg; i += 3) { x = xg + i; var yy = y0 - am * f(i / lg * 6 * Math.PI); if (i) c.lineTo(x, yy); else c.moveTo(x, yy); } c.stroke(); }
+    function o1(u) { return Math.cos(u); } function o2(u) { return Math.cos(u - 2 * Math.PI * p); }
+    onde(m, o1, BLEU); onde(m, o2, ORANGE); onde(W * 0.55, function (u) { return o1(u) + o2(u); }, VERT);
+
+    // objectifs
+    var q = Math.abs(p); if (this.M.object3D.visible) { if (q < 0.06 && this.M.components.prenable.tenuPar) this.buts[0] = true; if (Math.abs(q - 1) < 0.06) this.buts[1] = true; if (Math.abs(q - 0.5) < 0.06) this.buts[2] = true; }
+    y = y0 + 58;
+    y = ecrire(c, 'Déplacez M avec la poignée jaune et trouvez :', m, y, w, 32, AMBRE);
+    y = this.coche(c, m, y, w, 'la première frange sombre : δ = λ/2', this.buts[2], 32);
+    y = this.coche(c, m, y, w, 'la première frange brillante : δ = λ', this.buts[1], 32);
+    this.coche(c, m, y, w, 'puis revenez au centre : δ = 0', this.buts[0], 32);
+  },
+  lecture: function (c, m, y, w) {
+    var ab = this.AB();
+    y = ecrire(c, 'AB = ' + fr(ab, 2) + ' mm      N = ' + (this.N || '?') + '      i = AB / N = ' + (this.N ? fr(ab / this.N, 2) + ' mm' : '?'), m, y, w, 33, JAUNE) + 8;
+    if (this.message) ecrire(c, this.message, m, y, w, 32, VERT);
+  },
+  gMesurer: function (c, m, y, w, W, H) {
+    var self = this, s = this.manquantes(), p = s[0];
+    if (p) y = ecrire(c, 'À régler : a = ' + p.a + ' µm, D = ' + fr(p.D, 2) + ' m, b = ' + TP.bMesure + ' µm.', m, y, w, 38, AMBRE) + 6;
+    else y = ecrire(c, 'Les deux séries sont complètes. Passez à l\'étape B4.', m, y, w, 38, VERT) + 6;
+    y = ecrire(c, '① Placez A et B au milieu de deux franges sombres.\n② Comptez les franges brillantes entre A et B : c\'est N. Prenez N grand, 5 à 10.\n③ Réglez N ci-dessous, puis enregistrez.', m, y, w, 32) + 4;
+    y = ecrire(c, 'N est à redéfinir à chaque mesure : il change avec D, a et la place des curseurs.', m, y, w, 32, AMBRE) + 10;
+    ecrire(c, 'Série 1 : i selon D', m, y, w / 2, 32, GRIS); ecrire(c, 'Série 2 : i selon a', W / 2 + 20, y, w / 2, 32, GRIS); y += 44;
+    var y1 = y, y2 = y;
+    this.prevues().forEach(function (q) {
+      var ok = self.chercherMesure(self.mesures, q.D, q.a);
+      if (q.s === 1) y1 = self.coche(c, m, y1, w / 2, 'D = ' + fr(q.D, 2) + ' m', ok, 32);
+      else y2 = self.coche(c, W / 2 + 20, y2, w / 2, 'a = ' + q.a + ' µm', ok, 32);
+    });
+    ecrire(c, 'avec D = ' + fr(TP.dSerie2, 2) + ' m', W / 2 + 20, y2, w / 2, 28, GRIS);
+    this.lecture(c, m, y1 + 14, w);
+  },
+  gExploiter: function (c, m, y, w) {
+    var f = this.droite(this.serie()), inv = this.courbe === 1, l, u;
+    y = ecrire(c, inv ? 'Série 2 : D = ' + fr(TP.dSerie2, 2) + ' m. On trace i en fonction de 1/a.' : 'Série 1 : a = ' + TP.aDepart + ' µm. On trace i en fonction de D.', m, y, w, 38) + 10;
+    if (!f) { ecrire(c, 'Il faut au moins deux mesures dans cette série. Revenez à l\'étape B3.', m, y, w, 38, AMBRE); return; }
+    y = ecrire(c, 'Les points s\'alignent-ils sur une droite qui passe par l\'origine ?', m, y, w, 38) + 10;
+    y = ecrire(c, inv ? 'Théorie : i = λD × (1/a), donc la pente vaut p = λD.' : 'Théorie : i = (λ/a) × D, donc la pente vaut p = λ/a.', m, y, w, 38, BLEU) + 10;
+    y = ecrire(c, 'Pente lue : p = ' + (inv ? fr(f.p, 3) + ' mm² ' : fr(f.p, 3) + ' mm/m'), m, y, w, 40, JAUNE) + 10;
+    y = ecrire(c, 'À vous : calculez la longueur d\'onde λ du laser à partir de p, puis vérifiez.', m, y, w, 38, AMBRE) + 14;
+    if (this.resultat) {
+      l = inv ? f.p / TP.dSerie2 * 1000 : f.p * TP.aDepart; u = l * f.u / f.p;
+      y = ecrire(c, (inv ? 'λ = p / D = ' : 'λ = p × a = ') + fr(l, 0) + ' nm, avec u(λ) ≈ ' + fr(Math.max(u, 1), 0) + ' nm.', m, y, w, 38, VERT);
+      ecrire(c, 'Laser : ' + fr(TP.lambda * 1e9, 0) + ' nm. Écart : ' + fr(100 * (l * 1e-9 / TP.lambda - 1), 1) + ' %.', m, y, w, 38, VERT);
+    }
+  },
+  gDefi: function (c, m, y, w) {
+    var n = this.mesuresDefi.length, self = this;
+    y = ecrire(c, 'L\'écartement a de cette bifente est inconnu. Retrouvez-le par la mesure.', m, y, w, 36) + 8;
+    y = this.coche(c, m, y, w, 'Mesurez i pour ' + TP.minDefi + ' distances D ou plus (' + n + ' faite' + (n > 1 ? 's' : '') + ').', n >= TP.minDefi, 34);
+    y = this.coche(c, m, y, w, 'Ouvrez « Mes mesures » et lisez la pente p de i(D).', n >= TP.minDefi && (this.fiche === 'mesures' || /^Bravo/.test(this.verdict)), 34);
+    y = this.coche(c, m, y, w, 'Calculez a = λ / p, entrez-le à droite et validez.', /^Bravo/.test(this.verdict), 34) + 10;
+    if (n) y = ecrire(c, 'Distances faites : ' + this.mesuresDefi.map(function (q) { return fr(q.D, 2); }).join(' ; ') + ' m', m, y, w, 32, GRIS) + 10;
+    y = ecrire(c, 'N est à redéfinir à chaque mesure.', m, y, w, 32, AMBRE) + 8;
+    this.lecture(c, m, y, w);
+  },
+
+  lectureR: function (c, m, y, w) {
+    var ab = this.AB();
+    y = ecrire(c, 'AB = ' + fr(ab, 1) + ' mm      x = AB / 2 = ' + fr(ab / 2, 1) + ' mm', m, y, w, 34, JAUNE) + 8;
+    if (this.message) ecrire(c, this.message, m, y, w, 31, VERT);
+  },
+  gReseau: function (c, m, y, w, W) {
+    var self = this, s = this.manquantesR(), p = s[0], y0, yf;
+    if (p) {
+      y = ecrire(c, 'À régler : ' + p.n + ' traits/mm, D = ' + fr(TP.dReseau, 2) + ' m. À pointer : le ' + TP.reperes[p.c][0] + '.', m, y, w, 35, AMBRE) + 4;
+      y = ecrire(c, 'Le centre, l\'ordre 0, est blanc. De chaque côté, le premier spectre est l\'ordre 1.\n① Placez A et B sur la même couleur, dans les deux spectres d\'ordre 1 : AB = 2x.\n② Indiquez cette couleur ci-dessous, puis enregistrez.', m, y, w, 32) + 8;
+    } else {
+      y = ecrire(c, 'Mesures complètes. Ouvrez « Mes mesures ».', m, y, w, 34, VERT) + 4;
+      y = ecrire(c, 'À l\'ordre 1 : λ = d sin θ, avec d = 1/n. Calculez λ pour chaque couleur, puis vérifiez.', m, y, w, 33, BLEU) + 4;
+      y = ecrire(c, 'Quel réseau étale le plus les couleurs ? Lequel donne λ avec la plus petite incertitude ?', m, y, w, 33, AMBRE) + 4;
+      y = ecrire(c, 'Avec 100 traits/mm, que devient la séparation des couleurs à partir de l\'ordre 2 ?', m, y, w, 33, AMBRE) + 8;
+    }
+    y0 = yf = y;
+    TP.reseaux.forEach(function (n, i) {
+      var x = i ? W / 2 + 20 : m; y = ecrire(c, n + ' traits/mm', x, y0, w / 2, 30, GRIS);
+      TP.reperes.forEach(function (r, k) { y = self.coche(c, x, y, w / 2, r[0], !s.some(function (q) { return q.n === n && q.c === k; }), 30); });
+      yf = Math.max(yf, y);
+    });
+    if (this.resultat && !p) {
+      ecrire(c, 'Plus n est grand, plus le spectre est étalé et plus λ est précise. Dès l\'ordre 2, les spectres se recouvrent : le violet de l\'ordre 3 tombe avant le rouge de l\'ordre 2.', m, yf + 6, w, 31, VERT);
+    } else this.lectureR(c, m, yf + 8, w);
+  },
+  gDefiR: function (c, m, y, w) {
+    var n = this.mesuresDefiR.length, bravo = /^Bravo/.test(this.verdict);
+    y = ecrire(c, 'Cette lampe n\'émet que quelques couleurs, ses raies. Elles sont la signature d\'un élément chimique : lequel ?', m, y, w, 34) + 8;
+    y = this.coche(c, m, y, w, 'Mesurez ' + TP.minRaies + ' raies ou plus à l\'ordre 1 (' + n + ' faite' + (n > 1 ? 's' : '') + ') : A et B sur la même raie, de chaque côté.', n >= TP.minRaies, 32);
+    y = this.coche(c, m, y, w, 'Comparez vos λ au tableau de droite, ou aux spectres de « Mes mesures ».', n >= TP.minRaies && (this.fiche === 'mesures' || bravo), 32);
+    y = this.coche(c, m, y, w, 'Choisissez la lampe à droite.', bravo, 32) + 6;
+    if (n) y = ecrire(c, 'λ mesurées : ' + this.mesuresDefiR.map(function (q) { return fr(q.l, 1); }).join(' ; ') + ' nm', m, y, w, 32, JAUNE) + 6;
+    if (this.verdict) ecrire(c, this.verdict, m, y, w, 32, bravo ? VERT : AMBRE);
+    else this.lectureR(c, m, y, w);
+  },
+
+  // ----- panneau de droite : la bifente et ses deux réglages -----
+  dessinerDroiteC: function () {           // partie C : N fentes, puis réseau
+    var t = $('#droite').components.toile, c = t.ctx, W = t.cv.width, m = 36, w = W - 2 * m, y, i, res = this.reseau();
+    t.vider();
+    if (this.etape === DEFIR) { this.dessinerLampes(t); return; }
+    y = ecrire(c, res ? 'Le réseau, très agrandi' : 'Les ' + this.nf + ' fentes, vues de face', m, 26, w, 44, JAUNE);
+    var x0 = W * 0.08, lg = W * 0.84, y0 = y + 62, h = 120, nb = res ? 21 : Math.min(this.nf, 12), pas = res ? lg / 21 : Math.min(140, lg / (nb + 0.6)), cx = W / 2, l = res ? pas * 0.35 : Math.max(8, pas * 0.2);
+    c.fillStyle = '#3a4552'; c.fillRect(x0, y0, lg, h); c.fillStyle = '#ffffff';
+    for (i = 0; i < nb; i++) c.fillRect(cx + (i - (nb - 1) / 2) * pas - l / 2, y0 + 8, l, h - 16);
+    var g = cx + (Math.floor(nb / 2) - 1 - (nb - 1) / 2) * pas; cote(c, g, g + pas, y0 - 14, BLEU);
+    police(c, 34); c.textAlign = 'center'; c.textBaseline = 'bottom'; c.fillStyle = BLEU;
+    c.fillText(res ? 'pas d = ' + fr(1000 / this.n, 2) + ' µm' : 'a = ' + this.a + ' µm', cx, y0 - 22);
+    y = y0 + h + 14;
+    if (!res) {
+      if (this.nf > nb) y = ecrire(c, 'Dessin limité à ' + nb + ' fentes.', m, y, w, 28, GRIS);
+      y = ecrire(c, 'λ règle la position des pics : x = k λ D / a. Chaque couleur a donc les siens.', m, y, w, 33, BLEU);
+      y = ecrire(c, 'N, nombre de fentes : règle la finesse des pics.', m, y, w, 33, AMBRE) + 4;
+      ecrire(c, 'Lumière blanche : ' + TP.blanc[0] + ' à ' + TP.blanc[1] + ' nm      D = ' + fr(this.D(), 2) + ' m', m, y, w, 32);
+    } else {
+      y = ecrire(c, 'n = ' + this.n + ' traits par mm, donc d = 1 / n = ' + fr(1000 / this.n, 2) + ' µm.', m, y, w, 33, BLEU);
+      y = ecrire(c, 'Des centaines de fentes sont éclairées : chaque couleur part à son angle θ.', m, y, w, 33) + 4;
+      y = ecrire(c, 'tan θ = x / D      sin θ = k λ / d', m, y, w, 38, AMBRE) + 4;
+      y = ecrire(c, 'Lumière blanche : ' + TP.blanc[0] + ' à ' + TP.blanc[1] + ' nm      D = ' + fr(this.D(), 2) + ' m', m, y, w, 32);
+      if (this.theorie) ecrire(c, 'Ordre 1 : 400 nm à x = ' + fr(this.xOrdre(1, 400), 1) + ' mm, 700 nm à x = ' + fr(this.xOrdre(1, 700), 1) + ' mm', m, y, w, 32, JAUNE);
+    }
+    t.tex.needsUpdate = true;
+  },
+  // défi : raies de référence de chaque lampe
+  dessinerLampes: function (t) {
+    var c = t.ctx, m = 36, w = t.cv.width - 2 * m, y;
+    y = ecrire(c, 'Raies de référence (nm)', m, 26, w, 44, JAUNE) + 12;
+    TP.lampes.forEach(function (l) {
+      ecrire(c, l.nom, m, y, 240, 35, BLANC);
+      l.raies.forEach(function (r, i) { ecrire(c, fr(r[0], 1), m + 235 + i * 160, y, 150, 33, css(teinte(r[0]).map(function (v) { return v * 0.85 + 0.12; }))); });
+      y += 62;
+    });
+    y = ecrire(c, 'À l\'ordre 1 : λ = d sin θ, avec d = ' + fr(1000 / this.n, 2) + ' µm et tan θ = x / D.', m, y + 10, w, 33, BLEU) + 2;
+    ecrire(c, 'D = ' + fr(this.D(), 2) + ' m. Deux lampes se ressemblent : mesurez avec soin.', m, y, w, 32);
+    t.tex.needsUpdate = true;
+  },
+  dessinerDroite: function () {
+    if (this.etape >= NFENTES) { this.dessinerDroiteC(); return; }
+    var t = $('#droite').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height, m = 36, w = W - 2 * m, y, defi = this.etape === DEFI, une = this.etape <= LARGEUR, ferme = !une && this.fentes() === 1;
+    t.vider();
+    y = ecrire(c, une ? 'La fente, vue de face' : 'La bifente, vue de face', m, 26, w, 44, JAUNE);
+    var px = (W * 0.62) / 700, cx = W / 2, a = une ? 0 : (defi ? 350 : this.a) * px, b = this.b * px, y0 = y + 68, h = 130;
+    c.fillStyle = '#3a4552'; c.fillRect(cx - W * 0.42, y0, W * 0.84, h);
+    c.fillStyle = '#20ff50'; c.fillRect(cx - a / 2 - b / 2, y0 + 8, b, h - 16); if (ferme) { c.fillStyle = '#1b232c'; c.fillRect(cx + a / 2 - b / 2, y0 + 8, b, h - 16); police(c, 28); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = GRIS; c.fillText('fermée', cx + a / 2 + b / 2 + 14, y0 + h / 2); }
+    else c.fillRect(cx + a / 2 - b / 2, y0 + 8, b, h - 16);
+    if (!une) [-1, 1].forEach(function (s) { c.setLineDash([6, 6]); trait(c, cx + s * a / 2, y0 - 26, cx + s * a / 2, y0 + h, BLEU, 2); c.setLineDash([]); });
+    if (!une) cote(c, cx - a / 2, cx + a / 2, y0 - 20, BLEU);
+    police(c, 34); c.textAlign = 'center'; c.textBaseline = 'bottom'; c.fillStyle = BLEU; if (!une) c.fillText('a = ' + (defi ? '?' : this.a + ' µm'), cx, y0 - 26);
+    var x2 = cx - a / 2; trait(c, x2 - b / 2, y0 + h + 4, x2 - b / 2, y0 + h + 24, AMBRE, 3); trait(c, x2 + b / 2, y0 + h + 4, x2 + b / 2, y0 + h + 24, AMBRE, 3);
+    c.fillStyle = AMBRE; c.textBaseline = 'top'; c.fillText('b = ' + this.b + ' µm', x2, y0 + h + 28);
+    y = y0 + h + 76;
+    if (une) y = ecrire(c, 'b, largeur de la fente : règle la largeur L de la tache centrale.', m, y, w, 33, AMBRE) + 6;
+    else {
+      y = ecrire(c, 'a, distance entre les deux fentes : règle l\'interfrange i.', m, y, w, 33, BLEU);
+      y = ecrire(c, 'b, largeur de chaque fente : règle l\'enveloppe, comme avec une seule fente.', m, y, w, 33, AMBRE) + 6;
+    }
+    var i = TP.lambda * this.D() / (this.a * 1e-6) * 1e3, tc = 2 * TP.lambda * this.D() / (this.b * 1e-6) * 1e3;
+    y = ecrire(c, 'λ = ' + fr(TP.lambda * 1e9, 0) + ' nm      D = ' + fr(this.D(), 2) + ' m', m, y, w, 34);
+    if (this.theorie && !defi) y = ecrire(c, (une ? '' : 'i = λD / a = ' + fr(i, 2) + ' mm\n') + 'Tache centrale L = 2λD / b = ' + fr(tc, 1) + ' mm', m, y, w, 34, JAUNE);
+    else y = ecrire(c, 'Vert : choisi.   Orange : conseillé pour l\'étape.', m, y, w, 30, GRIS);
+    t.tex.needsUpdate = true;
+    this.dessinerReponse();
+  },
+  dessinerReponse: function () {
+    var r = $('#defi-texte').components.toile, y;
+    r.vider(); y = ecrire(r.ctx, 'Votre résultat : a = ' + this.reponse + ' µm', 24, 14, r.cv.width - 48, 40, JAUNE);
+    if (this.verdict) ecrire(r.ctx, this.verdict, 24, y + 2, r.cv.width - 48, 28, /^Bravo/.test(this.verdict) ? VERT : AMBRE);
+    r.tex.needsUpdate = true;
+  },
+
+  // ----- figure -----
+  creerEventail: function () {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, -1, 1, 0, 1], 3));
+    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#20ff50', transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(X_FENTES, 1.2, 0); m.raycast = function () {};
+    return m;
+  },
+  // réseau : un rayon par ordre, réutilisés (aucune création en cours de jeu)
+  creerRayons: function () {
+    var g = new THREE.Group(), i, m, p = new THREE.BufferGeometry();
+    p.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.0015, 1, 0, -0.0015, 1, 0, 0.0015, 0, 0, -0.0015, 1, 0, 0.0015, 0, 0, 0.0015], 3));
+    for (i = 0; i < 80; i++) {
+      m = new THREE.Mesh(p, new THREE.MeshBasicMaterial({ color: '#20ff50', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      m.raycast = function () {}; g.add(m);
+    }
+    g.position.set(X_FENTES, 1.2, 0); return g;
+  },
+  reglerRayons: function () {              // un rayon par ordre et par couleur
+    var D = this.D(), self = this, L = [], M = TP.vuesReseau[0] / 2, k, l;
+    if (this.etape === DEFIR) L = this.lignes;
+    else {
+      L.push({ x: 0, I: 1, c: [1, 1, 1] });
+      for (k = -3; k <= 3; k++) if (k) for (l = TP.blanc[0]; l <= TP.blanc[1]; l += 30) { var x = this.xOrdre(k, l); if (x !== null && Math.abs(x) <= M) L.push({ x: x, I: 0.5 * this.eclat(k), c: teinte(l) }); }
+    }
+    this.rayons.children.forEach(function (m, i) {
+      var o = L[i]; m.visible = !!o; if (!o) return;
+      var x = o.x / 1000; m.scale.x = Math.sqrt(D * D + x * x); m.rotation.y = -Math.atan2(x, D);
+      m.material.color.set(css(o.c)); m.material.opacity = 0.12 + 0.5 * o.I;
+    });
+  },
+  // dessine les franges sur la largeur « mm » dans le rectangle donné
+  franges: function (ctx, mm, x0, y0, w, h, ecart) {
+    var c = this.trait.getContext('2d'), n = this.trait.width, im = c.createImageData(n, 1), i, v, r, j;
+    if (this.blanche()) for (i = 0; i < n / 2; i++) {      // figure symétrique : on calcule une moitié
+      r = this.lumiere(((i + 0.5) / n - 0.5) * mm * 1e-3);
+      [i, n - 1 - i].forEach(function (q) { for (j = 0; j < 3; j++) im.data[4 * q + j] = octet(r[j]); im.data[4 * q + 3] = 255; });
+    }
+    else for (i = 0; i < n; i++) {
+      v = Math.pow(this.intensite(((i + 0.5) / n - 0.5) * mm * 1e-3), 1 / 2.2);   // codage sRGB de l'intensité
+      im.data[4 * i] = 40 * v; im.data[4 * i + 1] = 255 * v; im.data[4 * i + 2] = 70 * v; im.data[4 * i + 3] = 255;
+    }
+    c.putImageData(im, 0, 0);
+    ctx.fillStyle = '#000'; ctx.fillRect(x0, y0, w, h);
+    ctx.drawImage(this.trait, x0, y0, w, h);
+    // profil vertical gaussien du faisceau laser
+    var g = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    for (i = 0; i <= 16; i++) { v = (i / 16 - 0.5) / ecart; g.addColorStop(i / 16, 'rgba(0,0,0,' + (1 - Math.exp(-v * v)).toFixed(3) + ')'); }
+    ctx.fillStyle = g; ctx.fillRect(x0, y0, w, h);
+  },
+  dessinerEcran: function () {
+    var t = $(this.reseau() ? '#figure-reseau' : '#figure-reelle').components.toile;
+    this.franges(t.ctx, 1000 * t.data.width, 0, 0, t.cv.width, t.cv.height, 0.26);
+    t.tex.needsUpdate = true;
+  },
+  dessinerPanneau: function () {
+    var t = $('#panneau').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height;
+    var w = LG * t.data.px, x0 = (W - w) / 2, mm = this.champ(), i, x, y, self = this;
+    t.vider(); c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = BLANC; police(c, 42);
+    c.fillText('Figure sur l\'écran, agrandie ' + fr(LG * 1000 / mm, this.reseau() ? 1 : 0) + ' fois', x0, 32);
+    this.franges(c, mm, x0, 64, w, 0.36 * H, this.reseau() ? 0.2 : 0.32);
+    var haut = 0.36 * H + 110, bas = H - 96, h = bas - haut;
+    function courbe(f, coul, ep, tirets) {
+      c.beginPath(); c.strokeStyle = coul; c.lineWidth = ep; c.setLineDash(tirets);
+      for (i = 0; i <= w; i++) { y = bas - h * f.call(self, (i / w - 0.5) * mm * 1e-3); if (i) c.lineTo(x0 + i, y); else c.moveTo(x0, y); }
+      c.stroke(); c.setLineDash([]);
+    }
+    // graduations : 1 mm (10 mm pour le réseau), chiffres tous les 50, 5 ou 2 mm
+    c.strokeStyle = '#8aa0b8'; c.fillStyle = '#c8d4e2'; c.textAlign = 'center'; c.lineWidth = 2; police(c, 36);
+    c.beginPath(); c.moveTo(x0, bas); c.lineTo(x0 + w, bas);
+    var pas = mm > 300 ? 50 : mm > 30 ? 5 : 2, fin = mm > 300 ? 10 : 1, m0 = Math.floor(mm / 2 / fin) * fin;
+    for (i = -m0; i <= m0; i += fin) {
+      x = x0 + w * (i / mm + 0.5); c.moveTo(x, bas); c.lineTo(x, bas + (i % pas ? 8 : 18));
+      if (i % pas === 0) c.fillText(fr(i, 0), x, bas + 42);
+    }
+    c.stroke();
+    c.textAlign = 'right'; c.fillText('x (mm)', x0 + w, bas + 78);
+    var une = this.fentes() === 1;
+    if (this.blanche()) { this.courbesBlanc(c, mm, x0, bas, w, h, haut); t.tex.needsUpdate = true; return; }
+    if (!une) courbe(this.enveloppe, AMBRE, 3, [12, 9]);
+    courbe(this.intensite, VERT, 3, []);
+    c.textAlign = 'left'; c.fillStyle = VERT; c.fillText('Intensité I(x) / I₀', x0, haut - 24);
+    c.fillStyle = AMBRE; if (!une) c.fillText('Enveloppe : figure d\'une seule fente', x0 + 400, haut - 24);
+    else { c.textAlign = 'right'; c.fillText('Une seule fente : diffraction', x0 + w, haut - 24); }
+    t.tex.needsUpdate = true;
+  },
+
+  courbesBlanc: function (c, mm, x0, bas, w, h, haut) {
+    var self = this, i, v, y;
+    c.textBaseline = 'middle'; police(c, 34); c.textAlign = 'left';
+    if (this.etape === NFENTES) {          // trois couleurs de la lumière blanche
+      [[450, '#5c8cff', 'bleu 450 nm'], [532, '#4dff7a', 'vert 532 nm'], [650, '#ff5c5c', 'rouge 650 nm']].forEach(function (q, k) {
+        c.beginPath(); c.strokeStyle = q[1]; c.lineWidth = 3;
+        for (i = 0; i <= w; i++) { y = bas - h * self.nFentes((i / w - 0.5) * mm * 1e-3, q[0]); if (i) c.lineTo(x0 + i, y); else c.moveTo(x0, y); }
+        c.stroke(); c.fillStyle = q[1]; c.fillText(q[2], x0 + 560 + k * 290, haut - 24);
+      });
+      c.fillStyle = BLANC; c.fillText('Trois couleurs parmi le blanc :', x0, haut - 24); return;
+    }
+    var max = this.etape === RESEAU ? 1.75 : 1.1;    // les ordres qui se recouvrent s'ajoutent
+    for (i = 0; i < w; i++) {
+      v = this.lumiere(((i + 0.5) / w - 0.5) * mm * 1e-3); if (v[3] < 0.004) continue;
+      y = Math.min(h, h * v[3] / max); var m = Math.max(v[0], v[1], v[2]);
+      c.fillStyle = css([v[0] / m, v[1] / m, v[2] / m]); c.fillRect(x0 + i, bas - y, 1.5, y);
+    }
+    c.fillStyle = BLANC; c.fillText('Intensité reçue', x0, haut - 24);
+    c.textAlign = 'center'; c.fillText('ordre 0', x0 + w / 2, haut - 24);
+    [-1, 1].forEach(function (k) { v = self.xOrdre(k, 550) / mm; if (Math.abs(v) < 0.45 && Math.abs(v) * w > 150) c.fillText('ordre 1', x0 + w * (0.5 + v), haut - 24); });
+  },
+
+  // ----- fiche « Mes mesures » : tableau à gauche, courbe à droite -----
+  dessinerMesuresC: function () {          // partie C : couleurs du blanc, ou raies de la lampe
+    var t = $('#fiche-mesures').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height, l = this.liste(), defi = this.etape === DEFIR, voir = defi || this.resultat, y, X0 = defi ? 1240 : 1160, X1 = W - 60;
+    var tete = ['n (/mm)', 'couleur', 'x (mm)', 'θ (°)', 'sin θ', 'λ (nm)', 'u(λ)'], col = [60, 180, 400, 530, 650, 790, 930];
+    t.vider(); ecrire(c, defi ? 'Raies de la lampe mystère' : 'Mes mesures : les couleurs du blanc', 40, 24, 900, 42, JAUNE);
+    function rang(s, y, coul, n) { police(c, n); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = coul; s.forEach(function (v, k) { c.fillText(v, col[k], y, k === 1 ? 205 : 135); }); }
+    rang(tete, 100, GRIS, 30); trait(c, 50, 122, 1030, 122, GRIS, 2);
+    l.forEach(function (m, k) { rang([m.n, defi ? 'raie ' + (k + 1) : TP.reperes[m.c][0], fr(m.x, 1), fr(m.th, 2), fr(m.s, 4), voir ? fr(m.l, 1) : '?', voir ? fr(m.ul, 1) : '?'], 146 + k * 44, BLANC, 32); });
+    if (!l.length) ecrire(c, 'Aucune mesure pour l\'instant. Placez A et B à l\'étape ' + (defi ? 'C3' : 'C2') + '.', 60, 160, 900, 36, GRIS);
+    else if (!voir) ecrire(c, 'À vous de calculer λ = d sin θ. Le bouton « Vérifier mes λ » remplit la colonne.', 60, 160 + l.length * 44, 900, 32, AMBRE);
+    if (this.message) ecrire(c, this.message, 60, H - 160, 900, 28, VERT);
+
+    function px(v, a, b) { return X0 + (v - a) / (b - a) * (X1 - X0); }
+    function axe(a, b, pas, y, nom) {
+      trait(c, X0, y, X1, y, GRIS, 3); police(c, 28); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = GRIS;
+      for (var v = a; v <= b; v += pas) { trait(c, px(v, a, b), y, px(v, a, b), y + 8, GRIS, 2); c.fillText(fr(v, 0), px(v, a, b), y + 28); }
+      c.textAlign = 'right'; c.fillText(nom, X1, y + 64);
+    }
+    if (!defi) {                           // largeur du spectre d'ordre 1 pour chaque réseau
+      ecrire(c, 'Étalement du spectre d\'ordre 1', X0, 30, 800, 36, JAUNE);
+      TP.reseaux.forEach(function (n, i) {
+        y = 120 + i * 270;
+        var v = l.filter(function (m) { return m.n === n && m.c === 0; })[0], r = l.filter(function (m) { return m.n === n && m.c === TP.reperes.length - 1; })[0];
+        ecrire(c, n + ' traits/mm : ' + (v && r ? 'du violet au rouge, ' + fr(r.x - v.x, 1) + ' mm' : 'mesurez le bord violet et le bord rouge'), X0, y, X1 - X0, 32);
+        if (!v || !r || r.x <= v.x) return;
+        var a = px(v.x, 0, 250), b = px(r.x, 0, 250);
+        for (var q = a; q < b; q++) { c.fillStyle = css(teinte(TP.blanc[0] + (q - a) / (b - a) * (TP.blanc[1] - TP.blanc[0]))); c.fillRect(q, y + 60, 1.6, 120); }
+      });
+      axe(0, 250, 50, H - 230, 'x (mm), à D = ' + fr(l.length ? l[0].D : TP.dReseau, 2) + ' m');
+    } else {                               // spectres comparés
+      var lignes = [{ nom: 'Vos raies', raies: l.map(function (m) { return [m.l]; }) }].concat(TP.lampes);
+      ecrire(c, 'Vos raies et les lampes de référence', X0, 30, 800, 36, JAUNE);
+      lignes.forEach(function (s, i) {
+        y = 100 + i * 112; c.fillStyle = '#000'; c.fillRect(X0, y, X1 - X0, i ? 76 : 88);
+        police(c, 30); c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillStyle = i ? BLANC : JAUNE; c.fillText(s.nom, X0 - 14, y + 40);
+        s.raies.forEach(function (r) { c.fillStyle = css(teinte(r[0])); c.fillRect(px(r[0], 390, 690) - 2, y, 4, i ? 76 : 88); });
+      });
+      axe(390, 690, 50, 100 + 6 * 112 - 10, 'λ (nm)');
+    }
+    t.tex.needsUpdate = true;
+  },
+  dessinerMesures: function () {
+    if (this.etape >= NFENTES) { this.dessinerMesuresC(); return; }
+    var t = $('#fiche-mesures').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height, l = this.liste(), defi = this.etape === DEFI, une = this.etape <= LARGEUR, inv = !defi && !une && this.courbe === 1;
+    var col = [70, 220, 370, 520, 680, 790], lg = 890, y = 100, i;
+    t.vider(); ecrire(c, defi ? 'Mesures du défi' : une ? 'Mes mesures : une seule fente' : 'Mes mesures : deux fentes', 40, 24, 800, 42, JAUNE);
+    police(c, 30); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = GRIS;
+    (une ? ['D (m)', 'b (µm)', '1/b', 'L (mm)'] : ['D (m)', 'a (µm)', 'b (µm)', 'AB (mm)', 'N', 'i (mm)']).forEach(function (s, k) { c.fillText(s, col[k], y); });
+    trait(c, 50, y + 22, lg + 30, y + 22, GRIS, 2);
+    l.forEach(function (m, k) {
+      y = 146 + k * 44; police(c, 32); c.fillStyle = BLANC; c.textAlign = 'left'; c.textBaseline = 'middle';
+      (une ? [fr(m.D, 2), m.b, fr(1000 / m.b, 1), fr(m.L, 2)] : [fr(m.D, 2), m.a === null ? '?' : m.a, m.b, fr(m.AB, 2), m.N, fr(m.i, 2)]).forEach(function (s, q) { c.fillText(s, col[q], y); });
+    });
+    if (!l.length) ecrire(c, 'Aucune mesure pour l\'instant. ' + (defi ? 'Placez A et B sur la figure.' : 'Elles se font à l\'étape ' + (une ? 'A2' : 'B3') + '.'), 60, 160, 780, 36, GRIS);
+    if (this.message) ecrire(c, this.message, 60, H - 150, 820, 28, VERT);
+
+    // courbe
+    var X0 = 1090, X1 = W - 50, Y0 = H - 210, Y1 = 90, pts = this.serie(), f = this.droite(pts);
+    var xm = une ? 36 : inv ? 4 : 2.2, ym = 1, pas, px1 = une ? 5 : inv ? 1 : 0.5;
+    pts.forEach(function (p) { ym = Math.max(ym, p.y * 1.15); xm = Math.max(xm, p.x * 1.1); });
+    pas = pasRond(ym);
+    function px(x) { return X0 + x / xm * (X1 - X0); } function py(v) { return Y0 - v / ym * (Y0 - Y1); }
+    police(c, 28); c.fillStyle = GRIS; c.textBaseline = 'middle'; c.textAlign = 'right';
+    for (i = 0; i <= ym * 1.0001; i += pas) { trait(c, X0, py(i), X1, py(i), '#22344a', 2); c.fillText(fr(i, pas < 0.1 ? 2 : pas < 1 ? 1 : 0), X0 - 12, py(i)); }
+    c.textAlign = 'center';
+    for (i = 0; i <= xm; i += px1) { trait(c, px(i), Y0, px(i), Y0 + 8, GRIS, 2); c.fillText(fr(i, px1 < 1 ? 1 : 0), px(i), Y0 + 28); }
+    trait(c, X0, Y0, X1, Y0, GRIS, 3); trait(c, X0, Y0, X0, Y1, GRIS, 3);
+    c.textAlign = 'left'; c.fillText(une ? 'L (mm)' : 'i (mm)', X0 - 30, Y1 - 34); c.textAlign = 'right'; c.fillText(une ? '1/b (mm⁻¹)' : inv ? '1/a (mm⁻¹)' : 'D (m)', X1, Y0 + 62);
+    if (f) trait(c, px(0), py(0), px(Math.min(xm * 0.97, ym / f.p)), py(Math.min(f.p * xm * 0.97, ym)), AMBRE, 4);
+    pts.forEach(function (p) {
+      trait(c, px(p.x), py(p.y - p.u), px(p.x), py(p.y + p.u), BLEU, 3);
+      c.fillStyle = BLEU; c.beginPath(); c.arc(px(p.x), py(p.y), 9, 0, 7); c.fill();
+    });
+    police(c, 34); c.fillStyle = f ? AMBRE : GRIS; c.textAlign = 'left';
+    c.fillText(f ? 'Droite par l\'origine : p = ' + fr(f.p, 3) + (inv || une ? ' mm²' : ' mm/m') : 'Deux mesures au moins pour tracer la droite', X0 + 110, Y1 - 34);
+    t.tex.needsUpdate = true;
+  },
+
+  // ----- fiche de cours -----
+  dessinerCours: function () {
+    var t = $('#fiche-cours').components.toile, c = t.ctx, W = t.cv.width, m = 44, g = W / 2 + 24, w = W / 2 - m - 34, y, T = 45, P = 37;
+    t.vider();
+    y = ecrire(c, 'Fiche de cours : diffraction et fentes d\'Young', m, 22, W - 2 * m, 46, JAUNE) + 6;
+    var y1 = y;
+    y = ecrire(c, 'Une seule fente : la diffraction', m, y, w, T, BLEU);
+    y = ecrire(c, 'Un laser (longueur d\'onde λ) éclaire une fente de largeur b. La lumière s\'étale, d\'autant plus que la fente est fine. Sur un écran à la distance D, les premiers minimums sont à x = ± λD / b. La tache centrale a pour largeur :', m, y, w, P);
+    y = ecrire(c, 'L = 2 λ D / b', m, y + 2, w, T, JAUNE) + 10;
+    y = ecrire(c, 'Deux fentes : la différence de marche δ', m, y, w, T, BLEU);
+    y = ecrire(c, 'Les deux fentes, distantes de a, sont des sources cohérentes : leurs ondes interfèrent. δ est la longueur en plus sur l\'un des deux chemins qui mènent au point M, d\'abscisse x.', m, y, w, P);
+    y = ecrire(c, 'δ = F₂M − F₁M ≈ a x / D', m, y + 2, w, T, JAUNE) + 6;
+    y = ecrire(c, 'Brillante : δ = k λ, ondes en phase.\nSombre : δ = (k + ½) λ, ondes en opposition.\nk est un entier, positif, nul ou négatif.', m, y, w, P);
+    this.basCours = y;
+    y = ecrire(c, 'L\'interfrange i', g, y1, w, T, BLEU);
+    y = ecrire(c, 'C\'est la distance entre deux franges brillantes voisines. De x = k λD / a, on tire :', g, y, w, P);
+    y = ecrire(c, 'i = λ D / a', g, y + 2, w, T, JAUNE) + 10;
+    y = ecrire(c, 'La figure complète', g, y, w, T, BLEU);
+    y = ecrire(c, 'Les franges sont contenues dans la figure d\'une seule fente, l\'enveloppe : b fixe l\'enveloppe, a fixe les franges. Si a / b est entier, les ordres k multiples de a / b sont éteints.', g, y, w, P) + 2;
+    y = ecrire(c, 'I(x) = I₀ sinc²(πbx/λD) cos²(πax/λD)', g, y, w, P, JAUNE) + 10;
+    y = ecrire(c, 'Bien mesurer', g, y, w, T, BLEU);
+    y = ecrire(c, 'i = AB / N et u(i) = u(AB) / N : un N grand réduit l\'incertitude. N est à recompter à chaque mesure.', g, y, w, P);
+    this.basCours = Math.max(this.basCours, y);
+    trait(c, W / 2, y1, W / 2, t.cv.height - 30, '#2f4660', 2);
+    t.tex.needsUpdate = true;
+  },
+
+  dessinerCoursReseau: function () {
+    var t = $('#fiche-cours').components.toile, c = t.ctx, W = t.cv.width, m = 44, g = W / 2 + 24, w = W / 2 - m - 34, y, y1, T = 45, P = 36;
+    t.vider();
+    y1 = y = ecrire(c, 'Fiche de cours : le réseau, pour séparer les longueurs d\'onde', m, 22, W - 2 * m, 46, JAUNE) + 6;
+    y = ecrire(c, 'À quoi sert un réseau ?', m, y, w, T, BLEU);
+    y = ecrire(c, 'À séparer les longueurs d\'onde d\'une lumière et à les mesurer. Chaque couleur a ses pics à une place différente. Avec 2 fentes, les pics sont larges et les couleurs se mélangent. Avec N fentes, leur largeur diminue comme 1/N et les couleurs se séparent.', m, y, w, P) + 8;
+    y = ecrire(c, 'La relation des réseaux', m, y, w, T, BLEU);
+    y = ecrire(c, 'Un réseau de n traits par mm a pour pas d = 1 / n. En incidence normale, λ sort à l\'ordre k sous l\'angle θ :', m, y, w, P);
+    y = ecrire(c, 'sin θ = k λ / d     et     tan θ = x / D', m, y + 2, w, T, JAUNE) + 4;
+    y = ecrire(c, 'Le rouge est plus dévié que le violet. Les angles sont grands : sin θ ≈ x / D ne convient plus.', m, y, w, P);
+    this.basCours = y;
+    y = ecrire(c, 'Ordres et recouvrement', g, y1, w, T, BLEU);
+    y = ecrire(c, 'L\'ordre 0 reste blanc. L\'ordre 1 est un spectre complet et isolé. Ensuite les spectres se recouvrent : le violet de l\'ordre 3 (3 × 400 nm) tombe avant le rouge de l\'ordre 2 (2 × 700 nm).', g, y, w, P) + 8;
+    y = ecrire(c, 'Lampe à raies', g, y, w, T, BLEU);
+    y = ecrire(c, 'Un gaz excité n\'émet que certaines longueurs d\'onde. Ces raies identifient l\'élément.', g, y, w, P) + 8;
+    y = ecrire(c, 'Applications', g, y, w, T, BLEU);
+    y = ecrire(c, 'Spectromètres (analyse chimique, contrôle de sources), astronomie (composition et vitesse des étoiles), télécoms (tri des longueurs d\'onde d\'une fibre), lasers accordables.', g, y, w, P);
+    this.basCours = Math.max(this.basCours, y);
+    trait(c, W / 2, y1, W / 2, t.cv.height - 30, '#2f4660', 2);
+    t.tex.needsUpdate = true;
+  },
+  dessinerMenu: function () {
+    var t = $('#menu').components.toile, c = t.ctx, W = t.cv.width, w = W / 3, y, nL = TP.bSerie.length, nI = this.prevues().length, nR = TP.reseaux.length * TP.reperes.length;
+    t.vider();
+    ecrire(c, 'Diffraction et interférences : choisissez une partie', 50, 30, W - 100, 60, JAUNE);
+    [['Une seule fente', 'Comment la largeur b de la fente étale la lumière. Mesure de la tache centrale L.', nL - this.manquantesL().length, nL, 'L = 2λD / b'],
+     ['Deux fentes', 'D\'où viennent les franges, le rôle de δ et la mesure de l\'interfrange i. Défi : écartement inconnu.', nI - this.manquantes().length, nI, 'i = λD / a'],
+     ['Lumière blanche et réseau', 'Comment un réseau sépare les longueurs d\'onde et permet de les mesurer. Défi : lampe mystère.', nR - this.manquantesR().length, nR, 'sin θ = k λ / d']].forEach(function (p, i) {
+      var x = i * w + 30, l = w - 60;
+      c.fillStyle = '#14263c'; c.fillRect(x, 150, l, t.cv.height - 180);
+      y = ecrire(c, p[0], x + 28, 180, l - 56, 46, BLEU) + 10;
+      y = ecrire(c, p[1], x + 28, y, l - 56, 38) + 14;
+      ecrire(c, p[4], x + 28, y, l - 56, 46, JAUNE);
+      ecrire(c, p[2] + ' mesure' + (p[2] > 1 ? 's' : '') + ' sur ' + p[3], x + 28, t.cv.height - 250, l - 56, 34, p[2] === p[3] ? VERT : GRIS);
+    });
+    t.tex.needsUpdate = true;
+  },
+
+  // règle posée sur le banc : lit D sous le repère blanc du pied de l'écran
+  dessinerRegle: function () {
+    var t = $('#regle').components.toile, c = t.ctx, W = t.cv.width, H = t.cv.height, i, x;
+    c.fillStyle = '#e8e2c8'; c.fillRect(0, 0, W, H); c.strokeStyle = c.fillStyle = '#202020'; c.lineWidth = 2;
+    police(c, Math.round(H * 0.4)); c.textAlign = 'center'; c.textBaseline = 'middle'; c.beginPath();
+    for (i = 100; i <= 200; i++) {                 // la règle est centrée sur D = 1,50 m
+      x = W / 2 + (i - 150) / 100 * t.data.px; c.moveTo(x, 0); c.lineTo(x, H * (i % 10 === 0 ? 0.4 : i % 5 === 0 ? 0.3 : 0.18));
+      if (i % 10 === 0) c.fillText(fr(i / 100, 1), x, H * 0.7);
+    }
+    c.stroke(); t.tex.needsUpdate = true;
+  }
+});
+
+// Sur PC, adapte le champ pour que les trois panneaux tiennent dans la fenêtre
+function cadrer() {
+  var sc = document.querySelector('a-scene'), cam = document.querySelector('[camera]');
+  if (!sc || !cam || sc.is('vr-mode')) return;
+  var r = window.innerWidth / window.innerHeight, f = 2 * Math.atan(Math.tan(46 * Math.PI / 180) / r) * 180 / Math.PI;
+  cam.setAttribute('camera', 'fov', Math.max(62, Math.min(100, f)));
+}
+</script>
+
+<div id="aide-pc"><b>Clic</b> = appuyer, <b>clic maintenu</b> = faire glisser. <b>Flèches</b> = regarder, <b>Z Q S D</b> = se déplacer. <b>R</b> maintenu = remettre le banc à zéro.</div>
+
+<!-- ################ PARTIE 3 : LA SCENE ################ -->
+<a-scene vr-mode-ui="enabled: true" background="color: #141c28">
+
+  <!-- Eclairage et salle -->
+  <a-light type="ambient" color="#fff" intensity="0.9"></a-light>
+  <a-light type="directional" position="1 3 2" intensity="1.2"></a-light>
+  <a-light type="hemisphere" color="#aaccff" groundColor="#445566" intensity="0.6"></a-light>
+  <a-circle rotation="-90 0 0" radius="8" color="#334455"></a-circle>
+  <a-cylinder position="0 2 0" radius="7" height="4" open-ended="true" side="back" color="#24324c"></a-cylinder>
+
+  <!-- ===== PANNEAU CENTRAL : étapes, figure agrandie (ou fiches), commandes ===== -->
+  <a-entity position="0 2.05 -2.2">
+    <a-entity id="btn-menu" bouton-vr="texte: Menu; largeur: 0.4; hauteur: 0.15; couleur: #6a4fb0" position="-1.38 0.96 0"></a-entity>
+    <a-entity id="etape0" bouton-vr="texte: A1. Une fente; largeur: 0.52; hauteur: 0.15" position="-0.88 0.96 0"></a-entity>
+    <a-entity id="etape1" bouton-vr="texte: A2. Mesurer L; largeur: 0.52; hauteur: 0.15" position="-0.335 0.96 0"></a-entity>
+    <a-entity id="etape2" bouton-vr="texte: B1. Deux fentes; largeur: 0.52; hauteur: 0.15" position="-0.88 0.96 0"></a-entity>
+    <a-entity id="etape3" bouton-vr="texte: B2. Comprendre; largeur: 0.52; hauteur: 0.15" position="-0.335 0.96 0"></a-entity>
+    <a-entity id="etape4" bouton-vr="texte: B3. Mesurer i; largeur: 0.52; hauteur: 0.15" position="0.21 0.96 0"></a-entity>
+    <a-entity id="etape5" bouton-vr="texte: B4. Exploiter; largeur: 0.52; hauteur: 0.15" position="0.755 0.96 0"></a-entity>
+    <a-entity id="etape6" bouton-vr="texte: B5. Défi; largeur: 0.52; hauteur: 0.15" position="1.3 0.96 0"></a-entity>
+    <a-entity id="etape7" bouton-vr="texte: C1. Couleurs; largeur: 0.52; hauteur: 0.15" position="-0.88 0.96 0"></a-entity>
+    <a-entity id="etape8" bouton-vr="texte: C2. Mesurer; largeur: 0.52; hauteur: 0.15" position="-0.335 0.96 0"></a-entity>
+    <a-entity id="etape9" bouton-vr="texte: C3. Lampe; largeur: 0.52; hauteur: 0.15" position="0.21 0.96 0"></a-entity>
+
+    <a-entity id="panneau" toile="width: 3.2; height: 1.35; px: 640"></a-entity>
+    <a-entity id="menu" toile="width: 3.2; height: 1.6; px: 640">
+      <a-entity id="partie0" bouton-vr="texte: A. Diffraction; largeur: 0.85; hauteur: 0.18; couleur: #1f9d55" position="-1.067 -0.62 0.02"></a-entity>
+      <a-entity id="partie1" bouton-vr="texte: B. Fentes d'Young; largeur: 0.85; hauteur: 0.18; couleur: #1f9d55" position="0 -0.62 0.02"></a-entity>
+      <a-entity id="partie2" bouton-vr="texte: C. Réseau; largeur: 0.85; hauteur: 0.18; couleur: #1f9d55" position="1.067 -0.62 0.02"></a-entity>
+    </a-entity>
+    <a-entity id="fiche-cours" toile="width: 3.2; height: 1.6; px: 640" visible="false"></a-entity>
+    <a-entity id="fiche-mesures" toile="width: 3.2; height: 1.6; px: 640" visible="false">
+      <a-entity id="btn-courbe" bouton-vr="texte: Voir i(1/a); largeur: 0.6; hauteur: 0.14; couleur: #6a4fb0" position="-1.2 -0.7 0.02"></a-entity>
+      <a-entity id="btn-csv" bouton-vr="texte: Exporter en CSV; largeur: 0.7; hauteur: 0.14; couleur: #6a4fb0" position="-0.5 -0.7 0.02"></a-entity>
+      <a-entity id="btn-derniere" bouton-vr="texte: Effacer la dernière; largeur: 0.75; hauteur: 0.14; couleur: #b04a5a" position="0.32 -0.7 0.02"></a-entity>
+      <a-entity id="btn-tout" bouton-vr="texte: Tout effacer; largeur: 0.6; hauteur: 0.14; couleur: #b04a5a" position="1.08 -0.7 0.02"></a-entity>
+    </a-entity>
+
+    <a-entity id="point-m" position="0 -0.76 0.03" prenable="mode: glisse; axe: 1 0 0; min: -1.5; max: 1.5">
+      <a-sphere radius="0.05" color="#ffe14a"></a-sphere>
+      <a-box position="0 0.72 0" width="0.006" height="1.3" depth="0.002" color="#ffe14a" material="shader: flat"></a-box>
+      <a-entity texte-vr="value: M; width: 0.12; height: 0.12; taille: 0.09; color: #ffe14a" position="0.11 0 0.03"></a-entity>
+    </a-entity>
+    <a-entity id="curseur-a" position="-0.6 -0.76 0.03" prenable="mode: glisse; axe: 1 0 0; min: -0.9; max: 2.1">
+      <a-box width="0.1" height="0.1" depth="0.04" color="#5cc8ff"></a-box>
+      <a-box position="0 0.72 0" width="0.004" height="1.35" depth="0.002" color="#5cc8ff" material="shader: flat"></a-box>
+      <a-entity texte-vr="value: A; width: 0.1; height: 0.1; taille: 0.08; color: #0b1624" position="0 0 0.022"></a-entity>
+    </a-entity>
+    <a-entity id="curseur-b" position="0.6 0.76 0.03" prenable="mode: glisse; axe: 1 0 0; min: -2.1; max: 0.9">
+      <a-box width="0.1" height="0.1" depth="0.04" color="#ff8a5c"></a-box>
+      <a-box position="0 -0.72 0" width="0.004" height="1.35" depth="0.002" color="#ff8a5c" material="shader: flat"></a-box>
+      <a-entity texte-vr="value: B; width: 0.1; height: 0.1; taille: 0.08; color: #0b1624" position="0 0 0.022"></a-entity>
+    </a-entity>
+
+    <a-entity id="commandes">
+    <a-entity id="btn-cours" bouton-vr="texte: Fiche de cours; largeur: 0.6; hauteur: 0.15; couleur: #0f8a8a" position="-1.28 -0.95 0"></a-entity>
+    <a-entity id="btn-mesures" bouton-vr="texte: Mes mesures; largeur: 0.6; hauteur: 0.15; couleur: #0f8a8a" position="-0.64 -0.95 0"></a-entity>
+    <a-entity id="btn-zoom" bouton-vr="texte: Zoom; largeur: 0.6; hauteur: 0.15; couleur: #6a4fb0" position="0 -0.95 0"></a-entity>
+    <a-entity id="btn-theorie" bouton-vr="texte: Voir la théorie; largeur: 0.6; hauteur: 0.15; couleur: #6a4fb0" position="0.64 -0.95 0"></a-entity>
+    <a-entity id="btn-zero" bouton-vr="texte: Banc à zéro; largeur: 0.6; hauteur: 0.15; couleur: #b04a5a" position="1.28 -0.95 0"></a-entity>
+    </a-entity>
+  </a-entity>
+
+  <!-- ===== PANNEAU DE GAUCHE : que faire maintenant ===== -->
+  <a-entity id="cote-gauche" position="-2.38 2.05 -1.72" rotation="0 35 0">
+    <a-entity id="gauche" toile="width: 1.7; height: 1.62; px: 640" position="0 0.225 0"></a-entity>
+    <a-entity id="zone-predire">
+      <a-entity id="rep0" bouton-vr="texte: augmente; largeur: 0.54; hauteur: 0.16" position="-0.58 -0.69 0"></a-entity>
+      <a-entity id="rep1" bouton-vr="texte: diminue; largeur: 0.54; hauteur: 0.16" position="0 -0.69 0"></a-entity>
+      <a-entity id="rep2" bouton-vr="texte: ne change pas; largeur: 0.54; hauteur: 0.16" position="0.58 -0.69 0"></a-entity>
+      <a-entity id="btn-suite" bouton-vr="texte: Voir la correction; largeur: 0.9; hauteur: 0.16; couleur: #6a4fb0" position="0 -0.89 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-releve" visible="false">
+      <a-entity id="btn-verifier-r" bouton-vr="texte: Vérifier mes λ; largeur: 0.9; hauteur: 0.16; couleur: #6a4fb0" position="0 -0.89 0"></a-entity>
+      <a-entity id="btn-verifier-l" bouton-vr="texte: Vérifier λ; largeur: 0.8; hauteur: 0.16; couleur: #6a4fb0" position="-0.45 -0.69 0"></a-entity>
+      <a-entity id="zone-couleur">
+        <a-entity id="c0" bouton-vr="texte: Violet; largeur: 0.27; hauteur: 0.16" position="-0.715 -0.69 0"></a-entity>
+        <a-entity id="c1" bouton-vr="texte: Vert; largeur: 0.27; hauteur: 0.16" position="-0.425 -0.69 0"></a-entity>
+        <a-entity id="c2" bouton-vr="texte: Rouge; largeur: 0.27; hauteur: 0.16" position="-0.135 -0.69 0"></a-entity>
+      </a-entity>
+      <a-entity id="zone-n">
+      <a-entity id="n-moins" bouton-vr="texte: N − 1; largeur: 0.27; hauteur: 0.16" position="-0.715 -0.69 0"></a-entity>
+      <a-entity id="n-plus" bouton-vr="texte: N + 1; largeur: 0.27; hauteur: 0.16" position="-0.425 -0.69 0"></a-entity>
+      <a-entity id="n-plus5" bouton-vr="texte: N + 5; largeur: 0.27; hauteur: 0.16" position="-0.135 -0.69 0"></a-entity>
+      </a-entity>
+      <a-entity id="btn-enregistrer" bouton-vr="texte: Enregistrer la mesure; largeur: 0.8; hauteur: 0.16; couleur: #1f9d55" position="0.45 -0.69 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-exploiter" visible="false">
+      <a-entity id="btn-verifier" bouton-vr="texte: Vérifier mon calcul; largeur: 0.9; hauteur: 0.16; couleur: #6a4fb0" position="0 -0.69 0"></a-entity>
+    </a-entity>
+  </a-entity>
+
+  <!-- ===== PANNEAU DE DROITE : la bifente et ses réglages ===== -->
+  <a-entity id="cote-droit" position="2.38 2.05 -1.72" rotation="0 -35 0">
+    <a-entity id="droite" toile="width: 1.7; height: 1.08; px: 640" position="0 0.495 0"></a-entity>
+    <a-entity id="zone-b">
+    <a-entity texte-vr="value: b, largeur de chaque fente; width: 1.6; height: 0.11; taille: 0.065; color: #ffb14a" position="0 -0.1 0"></a-entity>
+    <a-entity id="b0" bouton-vr="largeur: 0.53; hauteur: 0.15" position="-0.57 -0.24 0"></a-entity>
+    <a-entity id="b1" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0 -0.24 0"></a-entity>
+    <a-entity id="b2" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0.57 -0.24 0"></a-entity>
+    <a-entity id="b3" bouton-vr="largeur: 0.53; hauteur: 0.15" position="-0.57 -0.42 0"></a-entity>
+    <a-entity id="b4" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0 -0.42 0"></a-entity>
+    <a-entity id="b5" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0.57 -0.42 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-nf" visible="false">
+      <a-entity texte-vr="value: N, nombre de fentes éclairées; width: 1.6; height: 0.11; taille: 0.065; color: #ffb14a" position="0 -0.11 0"></a-entity>
+      <a-entity id="f0" bouton-vr="largeur: 0.31; hauteur: 0.17" position="-0.68 -0.27 0"></a-entity>
+      <a-entity id="f1" bouton-vr="largeur: 0.31; hauteur: 0.17" position="-0.34 -0.27 0"></a-entity>
+      <a-entity id="f2" bouton-vr="largeur: 0.31; hauteur: 0.17" position="0.0 -0.27 0"></a-entity>
+      <a-entity id="f3" bouton-vr="largeur: 0.31; hauteur: 0.17" position="0.34 -0.27 0"></a-entity>
+      <a-entity id="f4" bouton-vr="largeur: 0.31; hauteur: 0.17" position="0.68 -0.27 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-reseau" visible="false">
+      <a-entity texte-vr="value: Choix du réseau; width: 1.6; height: 0.11; taille: 0.065; color: #5cc8ff" position="0 -0.11 0"></a-entity>
+      <a-entity id="t0" bouton-vr="largeur: 0.8; hauteur: 0.17" position="-0.43 -0.27 0"></a-entity>
+      <a-entity id="t1" bouton-vr="largeur: 0.8; hauteur: 0.17" position="0.43 -0.27 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-lampes" visible="false">
+      <a-entity texte-vr="value: Votre réponse; width: 1.6; height: 0.11; taille: 0.065; color: #ffe14a" position="0 -0.45 0"></a-entity>
+      <a-entity id="l0" bouton-vr="largeur: 0.53; hauteur: 0.15" position="-0.57 -0.59 0"></a-entity>
+      <a-entity id="l1" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0 -0.59 0"></a-entity>
+      <a-entity id="l2" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0.57 -0.59 0"></a-entity>
+      <a-entity id="l3" bouton-vr="largeur: 0.53; hauteur: 0.15" position="-0.57 -0.77 0"></a-entity>
+      <a-entity id="l4" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0 -0.77 0"></a-entity>
+      <a-entity id="btn-lampe" bouton-vr="texte: Autre lampe; largeur: 0.53; hauteur: 0.15; couleur: #b04a5a" position="0.57 -0.77 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-a">
+      <a-entity texte-vr="value: a, distance entre les fentes; width: 1.6; height: 0.11; taille: 0.065; color: #5cc8ff" position="0 -0.6 0"></a-entity>
+      <a-entity id="a0" bouton-vr="largeur: 0.53; hauteur: 0.15" position="-0.57 -0.74 0"></a-entity>
+      <a-entity id="a1" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0 -0.74 0"></a-entity>
+      <a-entity id="a2" bouton-vr="largeur: 0.53; hauteur: 0.15" position="0.57 -0.74 0"></a-entity>
+      <a-entity id="btn-ouvrir" bouton-vr="texte: Ouvrir la 2ᵉ fente; largeur: 0.9; hauteur: 0.16; couleur: #6a4fb0" position="0 -0.93 0"></a-entity>
+    </a-entity>
+    <a-entity id="zone-defi" visible="false">
+      <a-entity id="defi-texte" toile="width: 1.7; height: 0.3; px: 640" position="0 -0.66 0"></a-entity>
+      <a-entity id="r0" bouton-vr="texte: −10; largeur: 0.2; hauteur: 0.15" position="-0.75 -0.9 0"></a-entity>
+      <a-entity id="r1" bouton-vr="texte: −1; largeur: 0.2; hauteur: 0.15" position="-0.53 -0.9 0"></a-entity>
+      <a-entity id="r2" bouton-vr="texte: +1; largeur: 0.2; hauteur: 0.15" position="-0.31 -0.9 0"></a-entity>
+      <a-entity id="r3" bouton-vr="texte: +10; largeur: 0.2; hauteur: 0.15" position="-0.09 -0.9 0"></a-entity>
+      <a-entity id="btn-valider" bouton-vr="texte: Valider; largeur: 0.38; hauteur: 0.15; couleur: #1f9d55" position="0.23 -0.9 0"></a-entity>
+      <a-entity id="btn-nouvelle" bouton-vr="texte: Autre bifente; largeur: 0.4; hauteur: 0.15; couleur: #b04a5a" position="0.65 -0.9 0"></a-entity>
+    </a-entity>
+  </a-entity>
+
+  <!-- ===== BANC OPTIQUE : l'axe optique est l'axe x du banc, à 1,05 m de haut ; parallèle au panneau central ===== -->
+  <a-entity id="banc" position="0.1 -0.15 0" tp-young>
+    <a-box position="-0.1 0.82 0" width="2.7" height="0.05" depth="0.5" color="#3a4a5a"></a-box>
+    <a-box position="-0.1 0.86 0" width="2.5" height="0.03" depth="0.08" color="#90a0b0"></a-box>
+    <a-box position="-1.35 0.4 0" width="0.06" height="0.8" depth="0.4" color="#3a4a5a"></a-box>
+    <a-box position="1.15 0.4 0" width="0.06" height="0.8" depth="0.4" color="#3a4a5a"></a-box>
+    <a-entity id="regle" toile="width: 1.1; height: 0.07; px: 1800" position="0.5 0.8465 0.17" rotation="-90 0 0"></a-entity>
+
+    <!-- Source : laser 532 nm, ou lumière blanche et lampe à raies dans la partie C -->
+    <a-cylinder position="-1.27 1.2 0" rotation="0 0 90" radius="0.035" height="0.2" color="#2a2f36"></a-cylinder>
+    <a-cylinder position="-1.27 1.02 0" radius="0.015" height="0.3" color="#90a0b0"></a-cylinder>
+    <a-entity id="etiquette-source" texte-vr="value: ; width: 0.3; height: 0.13; taille: 0.045; fond: #102030" position="-1.36 1.37 0"></a-entity>
+    <a-cylinder id="faisceau" position="-1.085 1.2 0" rotation="0 0 90" radius="0.0015" height="0.17" material="shader: flat; color: #20ff50"></a-cylinder>
+
+    <!-- Porte-fentes : x = -1 (X_FENTES dans le script) -->
+    <a-cylinder position="-1 1.01 0" radius="0.012" height="0.28" color="#90a0b0"></a-cylinder>
+    <a-box position="-1 1.2 0" width="0.006" height="0.1" depth="0.1" color="#15181c"></a-box>
+    <a-entity id="etiquette-fentes" texte-vr="value: ; width: 0.3; height: 0.13; taille: 0.045; fond: #102030" position="-1 1.37 0"></a-entity>
+
+    <!-- Ecran : D = position x + 1 ; départ D = 1,50 m, course de 1 à 2 m, cran de 1 cm -->
+    <a-entity id="ecran" position="0.5 0.9 0" prenable="mode: glisse; axe: 1 0 0; min: -0.5; max: 0.5; pas: 0.01; rayon: 0.2">
+      <a-box width="0.12" height="0.06" depth="0.16" color="#5cc8ff"></a-box>
+      <a-box position="0 -0.045 0.11" width="0.004" height="0.012" depth="0.1" color="#ffffff"></a-box>
+      <a-cylinder position="0.012 0.12 0" radius="0.012" height="0.2" color="#90a0b0"></a-cylinder>
+      <a-box id="ecran-petit" position="0.006 0.3 0" width="0.01" height="0.2" depth="0.3" color="#3a3d42"></a-box>
+      <a-box id="ecran-grand" visible="false" position="0.006 0.3 0" width="0.01" height="0.2" depth="0.77" color="#3a3d42"></a-box>
+      <a-entity id="figure-reseau" visible="false" toile="width: 0.75; height: 0.012; px: 2560; additif: true" position="-0.001 0.3 0" rotation="0 -90 0"></a-entity>
+      <a-entity id="figure-reelle" toile="width: 0.08; height: 0.006; px: 24000; additif: true" position="-0.001 0.3 0" rotation="0 -90 0"></a-entity>
+      <a-entity id="etiquette-ecran" texte-vr="value: ; width: 0.3; height: 0.08; taille: 0.05; fond: #102030" position="0 0.46 0"></a-entity>
+    </a-entity>
+  </a-entity>
+
+  <!-- ===== RIG : caméra + manettes. A garder tel quel (sauf la position de départ) ===== -->
+  <a-entity id="rig" position="0 0 2" manettes="vitesse: 2">
+    <a-camera position="0 1.6 0"></a-camera>
+    <a-entity id="left-hand" laser-controls="hand: left; model: false" raycaster="objects: .cible; far: 6; showLine: true; lineColor: #7fdcff; lineOpacity: 0.7">
+      <a-sphere radius="0.03" color="#ff4444" material="shader: flat"></a-sphere>
+    </a-entity>
+    <a-entity id="right-hand" laser-controls="hand: right; model: false" raycaster="objects: .cible; far: 6; showLine: true; lineColor: #7fdcff; lineOpacity: 0.7">
+      <a-sphere radius="0.03" color="#4444ff" material="shader: flat"></a-sphere>
+    </a-entity>
+  </a-entity>
+</a-scene>
+</body>
+</html>

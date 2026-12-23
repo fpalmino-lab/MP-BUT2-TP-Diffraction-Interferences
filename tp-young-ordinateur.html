@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP Diffraction et interférences</title>
+<meta name="claude:search" content="TP de physique interactif sur ordinateur, sans casque : diffraction par une fente et fentes d'Young au laser vert 532 nm, puis réseau en lumière blanche et lampe à raies mystère. On règle un banc d'optique, on pointe la figure avec deux curseurs, on remplit un tableau et on trace les courbes. Page claire avec un banc sur fond noir, fiche de cours et export CSV. Simulation, travaux pratiques, optique ondulatoire.">
+<style>
+/* TP sur ordinateur : page autonome, aucune bibliothèque, fonctionne sans connexion */
+:root { color-scheme: light dark; --papier: light-dark(#ffffff, #141a18); --encre: light-dark(#14211b, #e9f1ed); --doux: light-dark(#53635b, #a3b3ab); --filet: light-dark(#ccd8d1, #34423b);
+  --vert: light-dark(#08703b, #4fdc8f); --orange: light-dark(#a84e00, #ffab5c); --bleu: light-dark(#0b62a8, #7cc8ff); --rouge: light-dark(#b3263c, #ff8b9a); --fond: light-dark(#eef4f0, #1d2623); }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--papier); color: var(--encre); font: 16px/1.5 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow-x: clip }
+h1, h2, h3, p, ol, ul { margin: 0 } h2 { font-size: 24px; line-height: 1.2 } h3 { font-size: 18px; line-height: 1.3 }
+[hidden] { display: none !important }
+button, input { font: inherit; color: inherit }
+button { min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--filet); border-radius: 8px; background: transparent; cursor: pointer; line-height: 1.2 }
+button:hover { border-color: currentColor } button:focus-visible, input:focus-visible, .cur:focus-visible, #ecranSvg:focus-visible { outline: 3px solid #ffb14a; outline-offset: 2px }
+button.fort { background: #08703b; border-color: #08703b; color: #fff; font-weight: 600 }
+button.choisi { background: #08703b; border-color: #08703b; color: #fff }
+button.conseil { border: 2px solid var(--orange); color: var(--orange); font-weight: 600 }
+button.juste { background: #08703b; color: #fff; opacity: 1 } button.faux { border: 2px solid var(--orange); opacity: 1 } button:disabled { cursor: default; opacity: .65 }
+button.danger { color: var(--rouge) }
+input[type=text] { width: 110px; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--doux); border-radius: 8px; background: var(--papier); font-size: 17px }
+
+header { background: #0c3b2a; color: #fff; padding: 12px max(2vw, 16px) 0; display: flex; flex-wrap: wrap; align-items: end; gap: 10px 40px } header h1 { margin-right: auto; padding-bottom: 14px } header > button { order: 3; margin-bottom: 10px }
+.titre { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between } h1 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.1; font-weight: 650 }
+header button { border-color: #ffffff66; color: #fff }
+nav { display: flex; flex-wrap: wrap; gap: 6px }
+#parties button { border-radius: 8px 8px 0 0; border-bottom: 0; text-align: left } #parties small { display: block; font-size: 13px; color: #cfe5da; font-weight: 400; margin-top: 2px }
+#parties [aria-current] { background: var(--papier); color: var(--encre); border-color: var(--papier); font-weight: 650 } #parties [aria-current] small { color: var(--doux) }
+#etapes { padding: 9px max(2vw, 16px); border-bottom: 1px solid var(--filet) }
+
+main { display: grid; grid-template-columns: minmax(300px, 25vw) minmax(0, 1fr) }
+#guide { padding: 22px 24px 28px max(2vw, 16px); display: grid; gap: 14px; align-content: start }
+#guide ol { padding-left: 22px } #guide li + li { margin-top: 4px }
+.q { font-size: 19px; line-height: 1.4; font-weight: 600 } .doux { color: var(--doux) } .afaire { color: var(--orange); font-weight: 600 } .ok { color: var(--vert) } .bleu { color: var(--bleu) }
+.rang { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.coches { list-style: none; padding: 0 !important; display: grid; gap: 2px } .coches li { margin: 0 !important; padding-left: 26px; position: relative } .coches li::before { content: "○"; position: absolute; left: 2px } .coches li.fait { color: var(--vert) } .coches li.fait::before { content: "✓"; font-weight: 700 }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.formule { font-size: 21px; font-weight: 600; font-family: Cambria, "Times New Roman", serif }
+.retour { background: var(--fond); padding: 12px 14px; border-radius: 8px }
+
+/* le banc : salle obscure dans les deux thèmes */
+#labo { background: #070b09; color: #e8f0ec; padding: 16px max(2vw, 16px) 22px 22px; --filet: #45544c; --orange: #ffab5c; --doux: #a9b8b0; --vert: #4fdc8f; --papier: #070b09 }
+.haut { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; align-items: start } svg { display: block; width: 100% } svg text { font: 14px "Segoe UI", Roboto, Arial, sans-serif }
+#ecranSvg { cursor: ew-resize; touch-action: none }
+#reglages { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 6px 0 10px } #reglages .rang { gap: 6px } #reglages .rang > span { color: var(--doux); margin-right: 4px } #reglages button { padding: 8px 11px }
+.barre { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px }
+#figure { position: relative; margin: 0 14px } #toile { display: block; width: 100%; height: 376px }
+.cur { position: absolute; top: 0; height: 336px; width: 44px; margin-left: -22px; cursor: ew-resize; touch-action: none; --c: #5cc8ff } #curB { --c: #ff8a5c } #curM { --c: #ffe14a }
+.cur::before { content: ""; position: absolute; left: 21.5px; top: 30px; bottom: 0; width: 1px; background: var(--c) } .cur b { position: absolute; left: 7px; top: 0; width: 30px; height: 30px; border-radius: 6px; background: var(--c); color: #07110c; text-align: center; line-height: 30px }
+#releve { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding-top: 12px } .lu { font-size: 20px; color: #ffe14a; font-variant-numeric: tabular-nums } #message { flex-basis: 100%; color: var(--vert); min-height: 24px }
+
+#bas { padding: 28px max(2vw, 16px) 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 44px; align-items: start; border-top: 1px solid var(--filet) } #bas > div { display: grid; gap: 14px }
+.scroll { overflow-x: auto } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums } th { text-align: left; font-weight: 600; color: var(--doux); white-space: nowrap } th, td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--filet) } td button { min-height: 32px; padding: 2px 10px }
+.spectre { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 10px; align-items: center } .spectre svg { background: #000; height: 46px }
+
+dialog { width: min(1080px, 94vw); max-height: 90dvh; border: 0; border-radius: 12px; padding: 24px 28px 32px; background: var(--papier); color: var(--encre) } dialog::backdrop { background: #000a }
+.cours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 40px; margin: 14px 0 26px } .cours p { margin-top: 4px } .cours .formule { margin: 6px 0; color: var(--vert) }
+@media (max-width: 980px) { #parties { order: 4; flex: 1 1 100% } header h1 { padding-bottom: 0 } header > button { margin: 0 } main { grid-template-columns: minmax(0, 1fr) } #guide { padding: 18px 16px } #labo { padding: 14px 16px 20px } #bas { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 620px) { .haut { grid-template-columns: minmax(0, 1fr) } .haut #fentes { max-width: 270px } .cours { grid-template-columns: minmax(0, 1fr) } dialog { padding: 18px 16px } #parties button { flex: 1 1 100px; padding: 8px 10px } table { font-size: 14px } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Diffraction et interférences</h1>
+  <button id="btn-cours">Fiche de cours</button>
+  <nav id="parties" aria-label="Parties du TP"></nav>
+</header>
+<nav id="etapes" aria-label="Étapes"></nav>
+<main>
+  <section id="guide" aria-label="Consignes"></section>
+  <section id="labo" aria-label="Banc d'optique">
+    <div class="haut">
+      <svg id="ecranSvg" tabindex="0" role="slider" aria-label="Distance D entre les fentes et l'écran, en mètres" aria-valuemin="1" aria-valuemax="2" height="184"></svg>
+      <svg id="fentes" height="184" role="img" aria-label="Les fentes, vues de face"></svg>
+    </div>
+    <div id="reglages"></div>
+    <div class="barre"><span id="legende"></span><span class="rang" id="outils"></span></div>
+    <div id="figure">
+      <canvas id="toile" role="img" aria-label="Figure sur l'écran et courbe d'intensité"></canvas>
+      <div class="cur" id="curA" tabindex="0" role="slider" aria-label="Curseur A, en millimètres"><b>A</b></div>
+      <div class="cur" id="curB" tabindex="0" role="slider" aria-label="Curseur B, en millimètres"><b>B</b></div>
+      <div class="cur" id="curM" tabindex="0" role="slider" aria-label="Point M, en millimètres"><b>M</b></div>
+    </div>
+    <div id="releve"></div>
+    <p id="message" aria-live="polite"></p>
+  </section>
+</main>
+<section id="bas" aria-label="Mesures et courbes"></section>
+<dialog id="cours" aria-label="Fiche de cours"></dialog>
+<script>
+// ################ TP DIFFRACTION ET INTERFERENCES, VERSION ORDINATEUR ################
+// Même physique et mêmes valeurs que la version VR.
+// Une fente   : I(x) / I0 = sinc²(π b x / λD)                      tache centrale L = 2λD / b
+// Deux fentes : I(x) / I0 = sinc²(π b x / λD) · cos²(π a x / λD)   interfrange i = λD / a
+// N fentes    : cos²(φ) devient [ sin(Nφ) / (N sin φ) ]² avec φ = π a x / λD
+// Réseau      : sin θ = k λ / d, puis x = D tan θ (sans approximation des petits angles)
+
+// ---------- REGLAGES A ADAPTER AU MATERIEL ----------
+var TP = {
+  lambda: 532e-9,                          // longueur d'onde du laser (m)
+  b: [30, 60, 80, 100, 150, 200],          // largeurs des fentes (µm), 6 valeurs
+  a: [300, 400, 500],                      // distances entre centres (µm), 3 valeurs, toujours > b
+  bDepart: 60, aDepart: 300,
+  vues: [60, 20],                          // largeurs d'écran montrées (mm) : normale, zoom
+  vuesFente: [75, 25],                     // la même chose pour les étapes à une seule fente
+  bSerie: [30, 60, 100, 200],              // largeurs à mesurer avec une seule fente ; les autres sont en option
+  dFente: 2,                               // distance D de ces mesures (m)
+  bMesure: 30,                             // largeur conseillée pour mesurer (le plus de franges visibles)
+  serieD: [1, 1.25, 1.5, 1.75, 2],         // série 1 : i en fonction de D, avec a = aDepart
+  dSerie2: 2,                              // série 2 : i en fonction de a, à cette distance D (m)
+  inconnues: [250, 280, 320, 350, 380, 420, 450],   // écartements possibles du défi (µm)
+  minDefi: 4,                              // nombre de mesures demandé dans le défi
+  pointe: 0.2,                             // demi-largeur de pointé d'un curseur (mm), pour l'incertitude
+  // --- partie C : réseau, en lumière blanche ---
+  blanc: [400, 700],                       // étendue du spectre de la lumière blanche (nm)
+  nbFentes: [2, 3, 5, 10, 50],             // nombres de fentes éclairées, 5 valeurs
+  reseaux: [100, 300],                     // traits par mm, 2 valeurs
+  dReseau: 1,                              // distance D conseillée (m)
+  vuesBlanc: [40, 20],                     // largeurs d'écran montrées (mm) pour l'étape « N fentes »
+  vuesReseau: [750, 375],                  // la même chose pour les réseaux ; le grand écran fait 750 mm
+  // repères à pointer dans le spectre d'ordre 1 : nom, puis intervalle de λ admis (nm)
+  reperes: [['bord violet', 385, 415], ['vert', 495, 570], ['bord rouge', 680, 720]],
+  // lampes du défi : [λ (nm), éclat relatif] de leurs principales raies visibles
+  lampes: [
+    { nom: 'Hydrogène', raies: [[410.2, 0.35], [434.0, 0.5], [486.1, 0.8], [656.3, 1]] },
+    { nom: 'Hélium', raies: [[447.1, 0.6], [492.2, 0.4], [501.6, 0.7], [587.6, 1], [667.8, 0.7]] },
+    { nom: 'Mercure', raies: [[404.7, 0.5], [435.8, 0.9], [546.1, 1], [577.0, 0.6], [579.1, 0.6]] },
+    { nom: 'Cadmium', raies: [[467.8, 0.7], [480.0, 0.9], [508.6, 1], [643.8, 1]] },
+    { nom: 'Zinc', raies: [[468.0, 0.7], [472.2, 0.9], [481.1, 1], [636.2, 1]] }
+  ],
+  minRaies: 3,                             // nombre de raies à mesurer avant de répondre
+  raie: 0.5,                               // demi-largeur d'une raie sur l'écran (mm)
+  transparence: 0.12,                      // largeur d'une fente / pas : ne règle que la luminosité des ordres
+  pointeReseau: 1,                         // demi-largeur de pointé d'un curseur sur le grand écran (mm)
+  pointeD: 2,                              // demi-largeur de lecture de D sur la règle (mm)
+  tolerance: 3                             // écart accepté sur le résultat du défi (%)
+};
+var MAX_MESURES = 12;
+var FENTE = 0, LARGEUR = 1, OBSERVER = 2, COMPRENDRE = 3, MESURER = 4, EXPLOITER = 5, DEFI = 6, NFENTES = 7, RESEAU = 8, DEFIR = 9;   // étapes
+var PARTIES = [{ nom: 'A. Diffraction', debut: FENTE, fin: LARGEUR }, { nom: "B. Fentes d'Young", debut: OBSERVER, fin: DEFI }, { nom: 'C. Réseau', debut: NFENTES, fin: DEFIR }];
+var ETAPES = ['A1. Une fente', 'A2. Mesurer L', 'B1. Deux fentes', 'B2. Comprendre δ', 'B3. Mesurer i', 'B4. Exploiter', 'B5. Défi', 'C1. Couleurs', 'C2. Mesurer λ', 'C3. Lampe mystère'];
+var TITRES = ['Une seule fente : la diffraction', 'Mesurer la tache centrale L', 'Deux fentes : les franges', 'Comprendre les franges', "Mesurer l'interfrange i", 'Exploiter les mesures', 'Défi : écartement inconnu', 'Lumière blanche et N fentes', 'Mesurer les couleurs', 'Défi : lampe mystère'];
+var $ = function (s) { return document.querySelector(s); };
+function fr(v, n) { var s = v.toFixed(n); if (Number(s) === 0) s = s.replace('-', ''); return s.replace('.', ',').replace('-', '−'); }
+// Pas de graduation « rond » (1, 2 ou 5 × 10ⁿ) pour un axe allant jusqu'à max
+function pasRond(max) { var r = max / 6, d = Math.pow(10, Math.floor(Math.log10(r))), k = r / d; return d * (k <= 1 ? 1 : k <= 2 ? 2 : k <= 5 ? 5 : 10); }
+
+// Couleur d'une longueur d'onde (nm) : composantes linéaires, d'après les fonctions CIE 1931 (ajustement de Wyman)
+function couleurLambda(l) {
+  function g(m, a, b) { var t = (l - m) / (l < m ? a : b); return Math.exp(-t * t / 2); }
+  var X = 1.056 * g(599.8, 37.9, 31) + 0.362 * g(442, 16, 26.7) - 0.065 * g(501.1, 20.4, 26.2);
+  var Y = 0.821 * g(568.8, 46.9, 40.5) + 0.286 * g(530.9, 16.3, 31.1), Z = 1.217 * g(437, 11.8, 36) + 0.681 * g(459, 26, 13.8);
+  var c = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
+  c = c.map(function (v) { return Math.max(0, v); });
+  // éclat ramené à 1, un peu moins aux deux bords, pour que tout le spectre reste lisible
+  var m = Math.max(c[0], c[1], c[2], 1e-9), s = Math.min(1, 0.45 + 0.55 * Math.min((l - 395) / 35, (705 - l) / 45));
+  return c.map(function (v) { return v / m * Math.max(0.3, s); });
+}
+var COUL = [], SOMME = [0, 0, 0], PAS_L = 3;      // table tous les 1 nm, et blanc = somme du spectre par pas de 3 nm
+(function () {
+  for (var l = 380; l <= 720; l++) COUL[l] = couleurLambda(l);
+  for (l = TP.blanc[0]; l <= TP.blanc[1]; l += PAS_L) for (var j = 0; j < 3; j++) SOMME[j] += COUL[l][j];
+})();
+function teinte(l) { return COUL[Math.max(380, Math.min(720, Math.round(l)))]; }
+function octet(v) { return Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2)); }
+function css(c) { return 'rgb(' + octet(c[0]) + ',' + octet(c[1]) + ',' + octet(c[2]) + ')'; }
+
+
+// ---------- Etapes à prédictions ----------
+// conseil(v) : réglage à faire maintenant ; note(tp, v) : coche ce qui vient d'être essayé (v[1], v[2])
+var SENS = ['augmente', 'diminue', 'ne change pas'];
+function essaiD(tp, v) { if (tp.D < 1.03) v[1] = true; if (tp.D > 1.97) v[2] = true; }
+var QUESTIONS = {};
+QUESTIONS[FENTE] = [
+  { q: 'Une seule fente est éclairée. On l\'élargit (b augmente). Que fait la largeur L de la tache centrale ?', sujet: 'L ', rep: SENS, bonne: 1,
+    manip: 'Choisissez b = 30 µm, puis b = 200 µm.', suivi: ['b = 30 µm', 'b = 200 µm'],
+    conseil: function (v) { return { b: v[1] ? 200 : 30 }; },
+    note: function (tp, v) { if (tp.b === 30) v[1] = true; if (tp.b === 200) v[2] = true; },
+    r: 'C\'est la diffraction : plus la fente est fine, plus la lumière s\'étale. L = 2λD / b.' },
+  { q: 'On éloigne l\'écran (D augmente). Que fait la largeur L de la tache centrale ?', sujet: 'L ', rep: SENS, bonne: 0,
+    manip: 'Gardez b = 100 µm. Faites glisser l\'écran à D = 1 m, puis à D = 2 m.', suivi: ['D = 1 m', 'D = 2 m'],
+    conseil: function (v) { return { b: 100, D: v[1] ? 2 : 1 }; },
+    note: function (tp, v) { if (tp.b === 100) essaiD(tp, v); },
+    r: 'La lumière diffractée s\'écarte en éventail : L = 2λD / b est proportionnelle à D.' }
+];
+QUESTIONS[OBSERVER] = [
+  { q: 'On ouvre une 2ᵉ fente identique à côté de la première, sans changer b. Que devient la tache ?', sujet: '', rep: ['plus large', 'plus étroite', 'rayée de franges'], bonne: 2,
+    manip: 'Cliquez sur « Ouvrir la 2ᵉ fente ». Vous pouvez la refermer pour comparer.', suivi: ['2ᵉ fente ouverte'],
+    conseil: function () { return { ouvrir: true }; },
+    note: function (tp, v) { if (tp.deux) v[1] = true; },
+    r: 'La tache garde la même largeur, mais des franges d\'interférences la découpent. La courbe orange est la figure d\'une seule fente : c\'est l\'enveloppe. b fixe l\'enveloppe, a fixe les franges.' },
+  { q: 'On éloigne l\'écran (D augmente). Que fait l\'interfrange i, la distance entre deux franges voisines ?', sujet: 'i ', rep: SENS, bonne: 0,
+    manip: 'Gardez a = 300 µm. Amenez l\'écran à D = 1 m, puis à D = 2 m.', suivi: ['D = 1 m', 'D = 2 m'],
+    conseil: function (v) { return { b: 60, a: 300, D: v[1] ? 2 : 1 }; },
+    note: function (tp, v) { if (tp.a === 300 && tp.deux) essaiD(tp, v); },
+    r: 'i = λD / a : l\'interfrange est proportionnel à la distance D.' },
+  { q: 'On écarte les deux fentes l\'une de l\'autre (a augmente). Que fait l\'interfrange i ?', sujet: 'i ', rep: SENS, bonne: 1,
+    manip: 'Gardez b = 60 µm. Choisissez a = 300 µm, puis a = 500 µm.', suivi: ['a = 300 µm', 'a = 500 µm'],
+    conseil: function (v) { return { b: 60, a: v[1] ? 500 : 300 }; },
+    note: function (tp, v) { if (tp.b === 60 && tp.deux) { if (tp.a === 300) v[1] = true; if (tp.a === 500) v[2] = true; } },
+    r: 'i = λD / a : des fentes plus écartées donnent des franges plus serrées. L\'enveloppe orange, elle, n\'a pas bougé, car b n\'a pas changé.' }
+];
+
+QUESTIONS[NFENTES] = [
+  { q: 'Le laser est remplacé par une lumière blanche, qui contient toutes les couleurs. De quelle couleur est la frange du centre ?', sujet: '', rep: ['bleue', 'blanche', 'rouge'], bonne: 1,
+    manip: 'Choisissez N = 2. Observez le centre, puis les bords. Les courbes montrent trois des couleurs du blanc.', suivi: ['N = 2'],
+    conseil: function () { return { nf: 2 }; },
+    note: function (tp, v) { if (tp.nf === 2) v[1] = true; },
+    r: 'Au centre, δ = 0 pour toutes les couleurs : elles sont toutes en phase et redonnent du blanc. Sur les côtés, x = kλD / a dépend de λ, donc les couleurs se décalent et se mélangent.' },
+  { q: 'On éclaire de plus en plus de fentes (N augmente). Que font les couleurs ?', sujet: 'elles ', rep: ['se mélangent', 'se séparent', 'ne bougent pas'], bonne: 1,
+    manip: 'Choisissez N = 2, puis N = 50. Comparez la figure et les trois courbes.', suivi: ['N = 2', 'N = 50'],
+    conseil: function (v) { return { nf: v[1] ? 50 : 2 }; },
+    note: function (tp, v) { if (tp.nf === 2) v[1] = true; if (tp.nf === 50) v[2] = true; },
+    r: 'Les pics gardent leur place mais leur largeur diminue comme 1/N : ceux de deux couleurs voisines ne se recouvrent plus. C\'est toute l\'utilité d\'un réseau : séparer les longueurs d\'onde.' },
+  { q: 'Dans chaque spectre, quelle couleur est la plus éloignée du centre ?', sujet: 'le ', rep: ['violet', 'vert', 'rouge'], bonne: 2,
+    manip: 'Gardez N = 50 et regardez le premier spectre à droite du centre. Le bouton Zoom peut aider.', suivi: ['N = 50'],
+    conseil: function () { return { nf: 50 }; },
+    note: function (tp, v) { if (tp.nf === 50) v[1] = true; },
+    r: 'x = kλD / a augmente avec λ : le rouge (700 nm) est plus dévié que le violet (400 nm). C\'est l\'inverse d\'un prisme.' }
+];
+
+
+// ---------- Etat du TP ----------
+var tp = {
+  etape: 0, b: TP.bDepart, a: TP.aDepart, D: 1.5, nf: 2, n: TP.reseaux[0],
+  A: -12, B: 12, M: 0,                     // positions des curseurs sur l'écran (mm)
+  vue: 0, theorie: false, deux: false,
+  iq: 0, choix: -1, corrige: false, vus: {}, buts: [false, false, false],
+  N: 0,                                    // 0 : pas encore compté pour la mesure en cours
+  repere: -1, lampe: -1, inconnue: 0, courbe: 0,
+  mesures: [], mesuresL: [], mesuresDefi: [], mesuresR: [], mesuresDefiR: [],
+  message: '', verdict: '', saisie: '', saisieA: '', resultat: 0, effacer: 0
+};
+var CLE = 'tp-ondes-ordinateur', GARDER = ['etape', 'b', 'a', 'D', 'nf', 'n', 'A', 'B', 'M', 'vue', 'deux', 'buts', 'N', 'lampe', 'inconnue', 'courbe', 'mesures', 'mesuresL', 'mesuresDefi', 'mesuresR', 'mesuresDefiR'];
+function sauver() { try { var o = {}; GARDER.forEach(function (k) { o[k] = tp[k]; }); localStorage.setItem(CLE, JSON.stringify(o)); } catch (e) {} }
+function charger() {
+  try {
+    var o = JSON.parse(localStorage.getItem(CLE)); if (!o) return;
+    GARDER.forEach(function (k) { if (k in o && Array.isArray(o[k]) === Array.isArray(tp[k]) && typeof o[k] === typeof tp[k]) tp[k] = o[k]; });
+    if (!(tp.etape >= 0 && tp.etape <= 9)) tp.etape = 0;
+    // si les réglages du matériel ont changé depuis la dernière visite
+    if (TP.b.indexOf(tp.b) < 0) tp.b = TP.bDepart; if (TP.a.indexOf(tp.a) < 0) tp.a = TP.aDepart;
+    if (TP.reseaux.indexOf(tp.n) < 0) tp.n = TP.reseaux[0]; if (TP.nbFentes.indexOf(tp.nf) < 0) tp.nf = TP.nbFentes[0];
+    if (TP.inconnues.indexOf(tp.inconnue) < 0) tp.inconnue = 0; if (!TP.lampes[tp.lampe]) tp.lampe = -1;
+  } catch (e) {}
+}
+
+// ---------- Physique ----------
+function reseau() { return tp.etape >= RESEAU; }
+function blanche() { return tp.etape >= NFENTES; }
+function fentes() { return tp.etape <= LARGEUR || (tp.etape === OBSERVER && !tp.deux) ? 1 : 2; }
+function ecart() { return tp.etape === DEFI ? tp.inconnue : tp.a; }                          // µm
+function interfrange() { return TP.lambda * tp.D / (ecart() * 1e-6) * 1e3; }                 // mm
+function tache() { return 2 * TP.lambda * tp.D / (tp.b * 1e-6) * 1e3; }                      // mm
+function enveloppe(x) { var u = Math.PI * tp.b * 1e-6 * x / (TP.lambda * tp.D); return Math.abs(u) < 1e-9 ? 1 : Math.pow(Math.sin(u) / u, 2); }   // x en m
+function intensite(x) { return enveloppe(x) * (fentes() === 1 ? 1 : Math.pow(Math.cos(Math.PI * ecart() * 1e-6 * x / (TP.lambda * tp.D)), 2)); }
+// position x (mm) de l'ordre k pour λ (nm) ; null si l'ordre n'existe pas
+function xOrdre(k, l) { var s = k * tp.n * l * 1e-6; return Math.abs(s) < 1 ? tp.D * 1e3 * s / Math.sqrt(1 - s * s) : null; }
+function eclat(k) { var u = Math.PI * k * TP.transparence; return k ? Math.pow(Math.sin(u) / u, 2) : 1; }
+function nFentes(x, l) {                   // N fentes, une seule longueur d'onde (nm)
+  var f = Math.PI * tp.a * 1e-6 * x / (l * 1e-9 * tp.D), s = Math.sin(f), u = f * tp.b / tp.a, e = Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u, r = Math.abs(s) < 1e-7 ? 1 : Math.sin(tp.nf * f) / (tp.nf * s);
+  return e * e * r * r;
+}
+var raies = [];                            // raies de la lampe visibles sur l'écran, tous ordres confondus
+function calculerRaies() {
+  var L = [], m = TP.vuesReseau[0] / 2;
+  TP.lampes[tp.lampe].raies.forEach(function (r) {
+    for (var k = -20; k <= 20; k++) { var x = xOrdre(k, r[0]); if (x !== null && Math.abs(x) <= m) L.push({ x: x, I: r[1] * eclat(k), c: teinte(r[0]) }); }
+  });
+  return L;
+}
+// lumière reçue en x (m) : composantes linéaires [r, v, b], puis intensité totale
+function lumiere(x) {
+  var c = [0, 0, 0, 0], X = x * 1e3, D = tp.D * 1e3, k, l, I, j;
+  function plus(q, i) { for (j = 0; j < 3; j++) c[j] += q[j] * i; c[3] += i; }
+  if (tp.etape === NFENTES) {
+    for (l = TP.blanc[0]; l <= TP.blanc[1]; l += PAS_L) { I = nFentes(x, l); for (j = 0; j < 3; j++) c[j] += COUL[l][j] * I / SOMME[j]; }
+    // pose adaptée : plus N est grand, plus la lumière de chaque spectre est répartie finement
+    I = Math.pow(tp.nf / 2, 0.75); for (j = 0; j < 3; j++) c[j] *= I;
+  } else if (tp.etape === RESEAU) {
+    // spectre continu : à l'ordre k, la longueur d'onde qui arrive en x est λ = sin θ / (k n)
+    var s = Math.abs(X) / Math.sqrt(X * X + D * D);
+    for (k = 1; k <= 25; k++) { l = s / (k * tp.n * 1e-6); if (l < TP.blanc[0]) break; if (l <= TP.blanc[1]) plus(teinte(l), eclat(k)); }
+    if (Math.abs(X) < 8) plus([1, 1, 1], Math.exp(-2 * X * X / 4));
+  } else raies.forEach(function (o) { var t = (X - o.x) / Math.max(TP.raie, champ() / 1100); if (t > -4 && t < 4) plus(o.c, o.I * Math.exp(-2 * t * t)); });
+  return c;
+}
+function vues() { return tp.etape <= LARGEUR ? TP.vuesFente : reseau() ? TP.vuesReseau : tp.etape === NFENTES ? TP.vuesBlanc : TP.vues; }
+function champ() { return vues()[tp.vue]; }                                                  // mm d'écran montrés
+function AB() { return Math.abs(tp.B - tp.A); }
+
+// ---------- Déroulement ----------
+function aller(i) {
+  tp.etape = i; tp.N = 0; tp.message = ''; tp.verdict = ''; tp.resultat = 0; tp.saisie = ''; tp.effacer = 0; tp.vue = 0;
+  tp.iq = 0; tp.choix = -1; tp.corrige = false; tp.vus = {}; tp.repere = -1;
+  if (i === OBSERVER) { tp.deux = false; tp.b = 60; tp.a = 300; }
+  if (i === COMPRENDRE) { tp.b = TP.bMesure; tp.a = TP.aDepart; }
+  if (i === DEFI) { tp.b = TP.bMesure; tp.saisieA = ''; tp.courbe = 0; }
+  if (i === NFENTES) { tp.b = 60; tp.a = 300; tp.nf = 2; tp.D = 2; }
+  if (i === DEFIR) tp.n = TP.reseaux[TP.reseaux.length - 1];
+  if (i === DEFI || i === DEFIR || i === NFENTES) tp.theorie = false;
+  if (i >= RESEAU) tp.D = TP.dReseau;
+  tp.A = -0.2 * champ(); tp.B = 0.2 * champ(); tp.M = 0;
+}
+function question() { var l = QUESTIONS[tp.etape]; return l ? l[tp.iq] : null; }
+function essaye() { return question().suivi.every(function (s, k) { return tp.vus[k + 1]; }); }
+function conseil() {                       // réglages conseillés à l'instant (en orange)
+  var q = question(), m;
+  if (q) return tp.corrige || tp.choix < 0 ? {} : q.conseil(tp.vus);
+  if (tp.etape === LARGEUR) return { b: manquantesL()[0], D: TP.dFente };
+  if (tp.etape === RESEAU) { m = manquantesR()[0]; return m ? { n: m.n, c: m.c, D: TP.dReseau } : {}; }
+  if (tp.etape === COMPRENDRE) return { b: TP.bMesure, a: TP.aDepart };
+  if (tp.etape === MESURER) { m = manquantes()[0]; return m ? { b: TP.bMesure, a: m.a, D: m.D } : {}; }
+  if (tp.etape === DEFI) return { b: TP.bMesure, D: TP.serieD.filter(function (d) { return !chercher(tp.mesuresDefi, d); })[0] };
+  return {};
+}
+
+// ---------- Relevés ----------
+function cle() { return tp.etape === DEFIR ? 'mesuresDefiR' : tp.etape >= NFENTES ? 'mesuresR' : tp.etape === DEFI ? 'mesuresDefi' : tp.etape <= LARGEUR ? 'mesuresL' : 'mesures'; }
+function liste() { return tp[cle()]; }
+function chercher(l, D, a) { return l.filter(function (m) { return Math.abs(m.D - D) < 0.004 && (a === undefined || m.a === a); })[0]; }
+function prevues() {
+  return TP.serieD.map(function (d) { return { D: d, a: TP.aDepart, s: 1 }; })
+    .concat(TP.a.filter(function (a) { return a !== TP.aDepart; }).map(function (a) { return { D: TP.dSerie2, a: a, s: 2 }; }));
+}
+function manquantes() { return prevues().filter(function (p) { return !chercher(tp.mesures, p.D, p.a); }); }
+function faitL(b) { return tp.mesuresL.some(function (m) { return m.b === b && Math.abs(m.D - TP.dFente) < 0.004; }); }
+function manquantesL() { return TP.bSerie.filter(function (b) { return !faitL(b); }); }
+function manquantesR() {
+  var r = [];
+  TP.reseaux.forEach(function (n) { TP.reperes.forEach(function (x, c) { if (!tp.mesuresR.some(function (m) { return m.n === n && m.c === c; })) r.push({ n: n, c: c }); }); });
+  return r;
+}
+function oublierN(quoi) { if (tp.N) { tp.N = 0; tp.message = quoi + ' a changé : recomptez N.'; } }
+function ranger(l, old, m) {               // remplace ou ajoute ; false si le tableau est plein
+  if (!old && l.length >= MAX_MESURES) { tp.message = 'Tableau plein : effacez une mesure.'; return false; }
+  if (old) l[l.indexOf(old)] = m; else l.push(m);
+  return true;
+}
+function enregistrer() {
+  tp.verdict = ''; tp.message = '';
+  if (AB() < 0.5) { tp.message = 'Écartez d\'abord les curseurs A et B.'; return; }
+  if (tp.etape === LARGEUR) enregistrerL(); else if (reseau()) enregistrerR(); else enregistrerI();
+}
+function enregistrerL() {
+  var ab = AB(), b = tp.b, D = tp.D, old = tp.mesuresL.filter(function (m) { return m.b === b && Math.abs(m.D - D) < 0.004; })[0];
+  if (!ranger(tp.mesuresL, old, { D: D, b: b, L: ab, u: Math.SQRT2 * TP.pointe / Math.sqrt(3) })) return;
+  tp.message = Math.abs(ab / tache() - 1) > 0.08 ? 'Enregistré, mais le résultat est surprenant : A et B doivent être sur les deux premiers minimums, de chaque côté du centre. Corrigez, puis enregistrez à nouveau.'
+    : (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : L = ' + fr(ab, 1) + ' mm.';
+}
+function enregistrerI() {
+  var l = liste(), ab = AB(), a = tp.etape === DEFI ? null : tp.a, old = chercher(l, tp.D, a), i;
+  if (!tp.N) { tp.message = 'Comptez d\'abord N pour cette mesure, puis réglez-le.'; return; }
+  i = ab / tp.N;
+  if (!ranger(l, old, { D: tp.D, a: a, b: tp.b, AB: ab, N: tp.N, i: i, u: Math.SQRT2 * TP.pointe / Math.sqrt(3) / tp.N })) return;
+  tp.message = Math.abs(i / interfrange() - 1) > 0.08 ? 'Enregistré, mais le résultat est surprenant : recomptez N, le nombre d\'interfranges entre A et B, puis enregistrez à nouveau.'
+    : (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : i = ' + fr(i, 2) + ' mm. Recomptez N pour la suivante.';
+  tp.N = 0;
+}
+function enregistrerR() {                  // même couleur dans les deux spectres d'ordre 1 : x = AB / 2
+  var l = liste(), defi = tp.etape === DEFIR, D = tp.D, ab = AB(), c = defi ? null : tp.repere, n = tp.n;
+  var x = ab / 2, t = x / (D * 1e3), th = Math.atan(t), s = Math.sin(th), lam = s / (n * 1e-6), old, r;
+  if (ab < 5) { tp.message = 'Écartez d\'abord les curseurs A et B.'; return; }
+  if (!defi && c < 0) { tp.message = 'Choisissez d\'abord la couleur que vous pointez.'; return; }
+  if (Math.abs(tp.A + tp.B) > 5) { tp.message = 'A et B ne sont pas symétriques par rapport au centre : pointez la même couleur de chaque côté.'; return; }
+  if (defi && (lam < 390 || lam > 720)) { tp.message = 'Cette position ne correspond pas à l\'ordre 1. Pointez les raies les plus proches du centre.'; return; }
+  old = l.filter(function (m) { return defi ? Math.abs(m.l - lam) < 1.2 : m.n === n && m.c === c; })[0];
+  // u(sin θ) : pointé des deux curseurs et lecture de D
+  var ux = Math.SQRT2 * TP.pointeReseau / Math.sqrt(3) / 2 / (D * 1e3) * Math.pow(Math.cos(th), 3), uD = s * Math.pow(Math.cos(th), 2) * TP.pointeD / Math.sqrt(3) / (D * 1e3), u = Math.sqrt(ux * ux + uD * uD);
+  if (!ranger(l, old, { n: n, c: c, D: D, AB: ab, x: x, t: t, th: th * 180 / Math.PI, s: s, u: u, l: lam, ul: u / (n * 1e-6) })) return;
+  l.sort(function (p, q) { return defi ? p.l - q.l : p.n - q.n || p.c - q.c; });
+  r = defi ? null : TP.reperes[c];
+  tp.message = r && (lam < r[1] || lam > r[2]) ? 'Enregistré, mais cette position ne semble pas être celle du ' + r[0] + ' à l\'ordre 1. Vérifiez, puis enregistrez à nouveau.'
+    : (old ? 'Mesure remplacée' : 'Mesure enregistrée') + ' : ' + (defi ? 'λ = ' + fr(lam, 1) + ' nm.' : 'θ = ' + fr(th * 180 / Math.PI, 2) + '°. Choisissez la couleur suivante.');
+  tp.repere = -1;
+}
+// droite y = p x passant par l'origine (moindres carrés) ; u(p) propagée depuis les u(i)
+function droite(pts) {
+  var sxy = 0, sxx = 0, su = 0;
+  pts.forEach(function (q) { sxy += q.x * q.y; sxx += q.x * q.x; su += q.x * q.x * q.u * q.u; });
+  return pts.length < 2 ? null : { p: sxy / sxx, u: Math.sqrt(su) / sxx };
+}
+function inverse() { return tp.etape !== DEFI && tp.courbe === 1; }
+function serie() {
+  var defi = tp.etape === DEFI, inv = inverse();
+  if (tp.etape <= LARGEUR) return tp.mesuresL.filter(function (m) { return Math.abs(m.D - TP.dFente) < 0.004; }).map(function (m) { return { x: 1000 / m.b, y: m.L, u: m.u }; });
+  return liste().filter(function (m) { return defi || (inv ? Math.abs(m.D - TP.dSerie2) < 0.004 : m.a === TP.aDepart); }).map(function (m) { return { x: inv ? 1000 / m.a : m.D, y: m.i, u: m.u }; });
+}
+function tirer() {
+  var l = TP.inconnues.filter(function (v) { return v !== tp.inconnue; });
+  tp.inconnue = l[Math.floor(Math.random() * l.length)]; tp.mesuresDefi = []; tp.saisieA = ''; tp.verdict = ''; tp.N = 0;
+}
+function tirerLampe() {
+  var l = TP.lampes.map(function (x, i) { return i; }).filter(function (i) { return i !== tp.lampe; });
+  tp.lampe = l[Math.floor(Math.random() * l.length)]; tp.mesuresDefiR = []; tp.verdict = '';
+}
+function nombre(t) { var v = parseFloat(String(t).replace(',', '.').replace(/\s/g, '')); return v > 0 ? v : null; }
+function valider() {
+  var f = droite(serie()), v = nombre(tp.saisieA), ref = tp.inconnue;
+  if (!f || tp.mesuresDefi.length < TP.minDefi) { tp.verdict = 'Faites d\'abord au moins ' + TP.minDefi + ' mesures, à des distances D différentes.'; return; }
+  if (v === null) { tp.verdict = 'Entrez votre valeur de a, en µm.'; return; }
+  var ec = 100 * (v - ref) / ref, u = TP.lambda / (f.p * 1e-3) * 1e6 * f.u / f.p;
+  tp.verdict = Math.abs(ec) <= TP.tolerance ? 'Bravo ! Valeur du fabricant : ' + ref + ' µm. Votre écart : ' + fr(ec, 1) + ' %, avec u(a) ≈ ' + fr(Math.max(u, 0.5), 1) + ' µm.'
+    : 'Pas encore : l\'écart dépasse ' + TP.tolerance + ' %. Vérifiez N pour chaque mesure, puis a = λ / p avec p en m par m.';
+}
+function repondre(i) {
+  var v = TP.lampes[tp.lampe];
+  if (tp.mesuresDefiR.length < TP.minRaies) tp.verdict = 'Mesurez d\'abord au moins ' + TP.minRaies + ' raies.';
+  else if (i === tp.lampe) tp.verdict = 'Bravo ! C\'est bien la lampe : ' + v.nom.toLowerCase() + '. Ses raies : ' + v.raies.map(function (r) { return fr(r[0], 1); }).join(' ; ') + ' nm.';
+  else tp.verdict = 'Ce n\'est pas la lampe : ' + TP.lampes[i].nom.toLowerCase() + '. Comparez chaque λ mesurée avec les spectres de référence.';
+}
+function bravo() { return /^Bravo/.test(tp.verdict); }
+
+// ---------- Export CSV (mêmes colonnes que la version VR) ----------
+var telechargement = null;
+function csv() {
+  var L = ['Série;D (m);a (µm);b (µm);AB (mm);N;i (mm);u(i) (mm);L (mm);u(L) (mm);n (traits/mm);Couleur;x (mm);x/D;θ (°);sin θ;λ (nm);u(λ) (nm)'];
+  function v(x, n) { return x.toFixed(n).replace('.', ','); }
+  tp.mesuresL.forEach(function (m) { L.push(['Une fente', v(m.D, 2), '', m.b, '', '', '', '', v(m.L, 2), v(m.u, 3), '', '', '', '', '', '', '', ''].join(';')); });
+  [[tp.mesures, 'Deux fentes'], [tp.mesuresDefi, 'Défi bifente']].forEach(function (z) {
+    z[0].forEach(function (m) { L.push([z[1], v(m.D, 2), m.a === null ? 'inconnu' : m.a, m.b, v(m.AB, 2), m.N, v(m.i, 3), v(m.u, 3), '', '', '', '', '', '', '', '', '', ''].join(';')); });
+  });
+  [[tp.mesuresR, 'Lumière blanche'], [tp.mesuresDefiR, 'Lampe mystère']].forEach(function (z) {
+    z[0].forEach(function (m) { L.push([z[1], v(m.D, 2), '', '', v(m.AB, 1), '', '', '', '', '', m.n, m.c === null ? '' : TP.reperes[m.c][0], v(m.x, 1), v(m.t, 4), v(m.th, 2), v(m.s, 4), v(m.l, 1), v(m.ul, 1)].join(';')); });
+  });
+  return '\ufeff' + L.join('\r\n') + '\r\n';
+}
+function exporter() {
+  var nom = 'mesures-tp-ondes.csv', t = csv();
+  if (!['mesures', 'mesuresL', 'mesuresDefi', 'mesuresR', 'mesuresDefiR'].some(function (k) { return tp[k].length; })) { tp.message = 'Aucune mesure à exporter.'; return; }
+  function fini(m) { tp.message = m; maj(); }
+  if (telechargement) { telechargement.save({ filename: nom, data: t }).then(function () { fini('Fichier ' + nom + ' enregistré.'); }, function () { fini('Export annulé ou refusé.'); }); return; }
+  if (window.claude) { tp.message = 'Export indisponible ici : utilisez le fichier HTML du TP.'; return; }
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = nom;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  tp.message = 'Export demandé : ' + nom + '.';
+}
+
+// ################ AFFICHAGE ################
+// Remplace le contenu seulement s'il a changé, et garde le focus du clavier
+function poser(id, html) {
+  html = html.replace(/ ([?:;!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+  var e = $(id), f = document.activeElement; if (e._h === html) return;
+  f = f && e.contains(f) ? f.id : ''; e._h = html; e.innerHTML = html;
+  if (f && document.getElementById(f)) document.getElementById(f).focus({ preventScroll: true });
+}
+function bouton(id, texte, classe, plus) { return '<button id="' + id + '" class="' + (classe || '') + '"' + (plus || '') + '>' + texte + '</button>'; }
+function reglage(pref, nom, valeurs, choisie, cons, unite) {
+  return '<div class="rang"><span>' + nom + '</span>' + valeurs.map(function (v, i) {
+    var c = v === choisie ? 'choisi' : v === cons ? 'conseil' : '';
+    return bouton(pref + i, (typeof v === 'number' ? fr(v, v % 1 ? 2 : 0) : v) + (unite || ''), c, ' aria-pressed="' + (v === choisie) + '"');
+  }).join('') + '</div>';
+}
+function coche(t, ok) { return '<li class="' + (ok ? 'fait' : '') + '">' + t + '</li>'; }
+function p(t, c) { return '<p class="' + (c || '') + '">' + t + '</p>'; }
+function pl(n) { return n > 1 ? 's' : ''; }
+
+// ----- consignes -----
+function guide() {
+  var e = tp.etape, q = question(), h = '<h2>' + TITRES[e] + '</h2>', s, f, x, n;
+  if (q) {
+    h += p('Question ' + (tp.iq + 1) + ' sur ' + QUESTIONS[e].length, 'doux') + p(q.q, 'q');
+    h += '<div class="rang">' + q.rep.map(function (r, i) {
+      return bouton('rep' + i, r, tp.corrige && i === q.bonne ? 'juste' : tp.corrige && i === tp.choix ? 'faux' : i === tp.choix ? 'choisi' : '', tp.corrige ? ' disabled' : ' aria-pressed="' + (i === tp.choix) + '"');
+    }).join('') + '</div>';
+    if (tp.choix < 0) return h + p('Donnez d\'abord votre prédiction. Vous la testerez ensuite sur le banc.', 'doux');
+    if (!tp.corrige) {
+      h += p(q.manip, 'afaire') + '<ul class="coches">' + q.suivi.map(function (t, k) { return coche(t, tp.vus[k + 1]); }).join('') + '</ul>';
+      if (essaye()) h += p('Comparez avec votre prédiction, puis demandez la correction.') + '<div>' + bouton('btn-suite', 'Voir la correction', 'fort') + '</div>';
+      return h;
+    }
+    return h + '<div class="retour">' + p((tp.choix === q.bonne ? 'Prédiction juste : ' : 'Prédiction à revoir : ') + q.sujet + q.rep[q.bonne] + '.', tp.choix === q.bonne ? 'ok' : 'afaire') + p(q.r) + '</div><div>' + bouton('btn-suite', tp.iq === QUESTIONS[e].length - 1 ? 'Étape suivante' : 'Question suivante', 'fort') + '</div>';
+  }
+  if (e === LARGEUR) {
+    s = manquantesL();
+    if (s.length) h += p('À régler : b = ' + s[0] + ' µm, D = ' + fr(TP.dFente, 2) + ' m.', 'afaire') + '<ol><li>Placez A et B sur les deux premiers minimums, à gauche et à droite du centre.</li><li>La distance AB est la largeur L de la tache.</li><li>Enregistrez, puis changez b.</li></ol>';
+    else h += p('Série complète. L est tracée en fonction de 1/b sous le banc.', 'ok') + p('L = 2λD × (1/b), donc la pente vaut p = 2λD. Calculez la longueur d\'onde λ du laser.') + verifierLambda();
+    return h + '<div class="duo"><div><h3>À mesurer</h3><ul class="coches">' + TP.bSerie.map(function (b) { return coche('b = ' + b + ' µm', faitL(b)); }).join('') + '</ul></div><div><h3>En option</h3><ul class="coches">'
+      + TP.b.filter(function (b) { return TP.bSerie.indexOf(b) < 0; }).map(function (b) { return coche('b = ' + b + ' µm', faitL(b)); }).join('') + '</ul></div></div>';
+  }
+  if (e === COMPRENDRE) return h + p('La lumière arrive au point M par deux chemins, F₁M et F₂M.') + p('δ (« delta »), la différence de marche, est la longueur que l\'un des chemins a en plus de l\'autre.', 'q')
+    + p('Déplacez le curseur jaune M sur la figure et trouvez :', 'afaire') + '<ul class="coches">' + coche('la première frange sombre : δ = λ/2', tp.buts[2]) + coche('la première frange brillante : δ = λ', tp.buts[1]) + coche('puis revenez au centre : δ = 0', tp.buts[0]) + '</ul>'
+    + (tp.buts.every(Boolean) ? '<div>' + bouton('btn-etape', 'Étape suivante', 'fort') + '</div>' : '');
+  if (e === MESURER) {
+    s = manquantes();
+    h += s.length ? p('À régler : a = ' + s[0].a + ' µm, D = ' + fr(s[0].D, 2) + ' m, b = ' + TP.bMesure + ' µm.', 'afaire') : p('Les deux séries sont complètes.', 'ok') + '<div>' + bouton('btn-etape', 'Exploiter les mesures', 'fort') + '</div>';
+    h += '<ol><li>Placez A et B au milieu de deux franges sombres.</li><li>Comptez les franges brillantes entre A et B : c\'est N. Prenez N grand, 5 à 10.</li><li>Réglez N sous la courbe, puis enregistrez.</li></ol>' + p('N est à redéfinir à chaque mesure : il change avec D, a et la place des curseurs.', 'afaire') + '<div class="duo">';
+    [1, 2].forEach(function (k) {
+      h += '<div><h3>Série ' + k + ' : i selon ' + (k === 1 ? 'D' : 'a') + '</h3>' + p(k === 1 ? 'a = ' + TP.aDepart + ' µm' : 'D = ' + fr(TP.dSerie2, 2) + ' m', 'doux') + '<ul class="coches">'
+        + prevues().filter(function (z) { return z.s === k; }).map(function (z) { return coche(k === 1 ? 'D = ' + fr(z.D, 2) + ' m' : 'a = ' + z.a + ' µm', chercher(tp.mesures, z.D, z.a)); }).join('') + '</ul></div>';
+    });
+    return h + '</div>';
+  }
+  if (e === EXPLOITER) {
+    x = inverse(); f = droite(serie());
+    h += '<div class="rang">' + bouton('courbe0', 'i selon D', x ? '' : 'choisi') + bouton('courbe1', 'i selon 1/a', x ? 'choisi' : '') + '</div>';
+    if (!f) return h + p('Il faut au moins deux mesures dans cette série. Revenez à l\'étape B3.', 'afaire');
+    return h + p('Les points s\'alignent-ils sur une droite qui passe par l\'origine ?') + p(x ? 'i = λD × (1/a), donc la pente vaut p = λD, avec D = ' + fr(TP.dSerie2, 2) + ' m.' : 'i = (λ/a) × D, donc la pente vaut p = λ/a, avec a = ' + TP.aDepart + ' µm.', 'bleu') + p('Calculez la longueur d\'onde λ du laser à partir de p, puis vérifiez.', 'afaire') + verifierLambda();
+  }
+  if (e === DEFI) {
+    n = tp.mesuresDefi.length;
+    return h + p('L\'écartement a de cette bifente est inconnu. Retrouvez-le par la mesure.') + '<ul class="coches">' + coche('Mesurez i pour ' + TP.minDefi + ' distances D ou plus (' + n + ' faite' + pl(n) + ').', n >= TP.minDefi) + coche('Lisez la pente p de i(D) sous le banc.', bravo()) + coche('Calculez a = λ / p et validez.', bravo()) + '</ul>'
+      + p('N est à redéfinir à chaque mesure.', 'afaire') + '<div class="rang"><label for="saisie-a">a =</label><input type="text" inputmode="decimal" autocomplete="off" id="saisie-a" value="' + net(tp.saisieA) + '"><span>µm</span>' + bouton('btn-valider', 'Valider', 'fort') + '</div>'
+      + (tp.verdict ? '<div class="retour">' + p(tp.verdict, bravo() ? 'ok' : 'afaire') + '</div>' : '') + '<div>' + bouton('btn-nouvelle', 'Nouvelle bifente') + '</div>';
+  }
+  if (e === RESEAU) {
+    s = manquantesR();
+    if (s.length) h += p('À régler : ' + s[0].n + ' traits/mm, D = ' + fr(TP.dReseau, 2) + ' m. À pointer : le ' + TP.reperes[s[0].c][0] + '.', 'afaire') + p('Le centre, l\'ordre 0, est blanc. De chaque côté, le premier spectre est l\'ordre 1.') + '<ol><li>Placez A et B sur la même couleur, dans les deux spectres d\'ordre 1 : AB = 2x.</li><li>Indiquez cette couleur sous la courbe, puis enregistrez.</li></ol>';
+    else {
+      h += p('Mesures complètes.', 'ok') + p('À l\'ordre 1, λ = d sin θ avec d = 1/n. Calculez λ pour chaque couleur, puis vérifiez.', 'bleu') + '<ul><li>Quel réseau étale le plus les couleurs ?</li><li>Lequel donne λ avec la plus petite incertitude ?</li><li>Avec 100 traits/mm, que devient la séparation des couleurs à partir de l\'ordre 2 ?</li></ul><div>' + bouton('btn-voir', tp.resultat ? 'Cacher λ et les réponses' : 'Vérifier mes λ', 'fort') + '</div>';
+      if (tp.resultat) h += '<div class="retour">' + p('Plus n est grand, plus le spectre est étalé et plus λ est précise. Dès l\'ordre 2, les spectres se recouvrent : le violet de l\'ordre 3 tombe avant le rouge de l\'ordre 2.') + '</div>';
+    }
+    return h + '<div class="duo">' + TP.reseaux.map(function (z) { return '<div><h3>' + z + ' traits/mm</h3><ul class="coches">' + TP.reperes.map(function (r, k) { return coche(r[0], !s.some(function (w) { return w.n === z && w.c === k; })); }).join('') + '</ul></div>'; }).join('') + '</div>';
+  }
+  n = tp.mesuresDefiR.length;
+  return h + p('Cette lampe n\'émet que quelques couleurs, ses raies. Elles sont la signature d\'un élément chimique : lequel ?') + '<ul class="coches">' + coche('Mesurez ' + TP.minRaies + ' raies ou plus à l\'ordre 1 (' + n + ' faite' + pl(n) + ') : A et B sur la même raie, de chaque côté.', n >= TP.minRaies) + coche('Comparez vos λ aux spectres de référence, sous le banc.', bravo()) + coche('Choisissez la lampe.', bravo()) + '</ul>'
+    + '<div class="rang">' + TP.lampes.map(function (l, i) { return bouton('l' + i, l.nom); }).join('') + '</div>' + (tp.verdict ? '<div class="retour">' + p(tp.verdict, bravo() ? 'ok' : 'afaire') + '</div>' : '') + p('Deux lampes se ressemblent : mesurez avec soin.', 'doux') + '<div>' + bouton('btn-lampe', 'Nouvelle lampe') + '</div>';
+}
+function net(t) { return String(t).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function lambdaMesuree() {
+  var f = droite(serie()), l; if (!f) return null;
+  l = tp.etape === LARGEUR ? f.p / (2 * TP.dFente) * 1000 : inverse() ? f.p / TP.dSerie2 * 1000 : f.p * TP.aDepart;
+  return { l: l, u: Math.max(1, l * f.u / f.p) };
+}
+function verifierLambda() {
+  var m = lambdaMesuree(), v = nombre(tp.saisie), ref = TP.lambda * 1e9, h, ok;
+  if (!m) return p('Il faut au moins deux mesures à D = ' + fr(TP.dFente, 2) + ' m.', 'afaire');
+  h = '<div class="rang"><label for="saisie-l">λ =</label><input type="text" inputmode="decimal" autocomplete="off" id="saisie-l" value="' + net(tp.saisie) + '"><span>nm</span>' + bouton('btn-verifier', 'Vérifier', 'fort') + '</div>';
+  if (!tp.resultat) return h;
+  ok = v !== null && Math.abs(v / m.l - 1) < 0.01;
+  if (ok || tp.resultat === 2) return h + '<div class="retour">' + p(ok ? 'Calcul juste.' : 'Correction : ' + (tp.etape === LARGEUR ? 'λ = p / 2D' : inverse() ? 'λ = p / D' : 'λ = p × a') + '.', 'ok') + p('Vos mesures donnent λ = ' + fr(m.l, 0) + ' nm, avec u(λ) ≈ ' + fr(m.u, 0) + ' nm. Laser : ' + fr(ref, 0) + ' nm. Écart : ' + fr(100 * (m.l / ref - 1), 1) + ' %.') + '</div>'
+    + (tp.etape === LARGEUR ? '<div>' + bouton('btn-etape', 'Passer à la partie B', 'fort') + '</div>' : '');
+  return h + '<div class="retour">' + p(v === null ? 'Entrez votre valeur de λ, en nm.' : 'Ce n\'est pas ce que donne la pente. Vérifiez les unités : ' + (tp.etape === LARGEUR || inverse() ? '1 mm² = 10⁻⁶ m².' : '1 mm/m = 10⁻³.'), 'afaire') + '</div><div>' + bouton('btn-solution', 'Voir la correction') + '</div>';
+}
+
+// ----- banc vu de dessus -----
+function dessinerBanc() {
+  var W = $('#ecranSvg').clientWidth || 700, x0 = Math.max(118, W * 0.2), px = (W - x0 - 34) / 2, xe = x0 + px * tp.D, y = 78, H = 56, h = '', i, b = blanche(), c = b ? '#ffffff' : '#39ff6e';
+  function T(x, y, t, col, a) { return '<text x="' + x + '" y="' + y + '" fill="' + (col || '#e8f0ec') + '" text-anchor="' + (a || 'middle') + '">' + t + '</text>'; }
+  h += '<rect x="8" y="' + (y - 17) + '" width="70" height="34" rx="5" fill="#39453f"/>' + T(43, y + 5, tp.etape === DEFIR ? 'Lampe' : b ? 'Blanche' : 'Laser') + T(43, y + 36, tp.etape === DEFIR ? 'mystère' : b ? '400–700 nm' : fr(TP.lambda * 1e9, 0) + ' nm', '#a9b8b0');
+  h += '<path d="M78 ' + y + 'H' + x0 + '" stroke="' + c + '" stroke-width="3"/>';
+  if (reseau()) {                          // un rayon par ordre et par couleur
+    var L = [{ x: 0, I: 1, c: [1, 1, 1] }], k, l, M = TP.vuesReseau[0] / 2;
+    if (tp.etape === DEFIR) L = raies; else for (k = -3; k <= 3; k++) if (k) for (l = TP.blanc[0]; l <= TP.blanc[1]; l += 30) { var x = xOrdre(k, l); if (x !== null && Math.abs(x) <= M) L.push({ x: x, I: 0.5 * eclat(k), c: teinte(l) }); }
+    L.forEach(function (o) { h += '<path d="M' + x0 + ' ' + y + 'L' + xe + ' ' + (y - o.x / M * H) + '" stroke="' + css(o.c) + '" stroke-opacity="' + (0.15 + 0.6 * o.I).toFixed(2) + '" stroke-width="1.5"/>'; });
+  } else {                                 // faisceau jusqu'aux premiers zéros de l'enveloppe
+    var d = Math.min(H, tache() / 2 / 38 * H);
+    h += '<path d="M' + x0 + ' ' + y + 'L' + xe + ' ' + (y - d) + 'V' + (y + d) + 'Z" fill="' + c + '" fill-opacity=".3"/>';
+  }
+  h += '<path d="M' + x0 + ' ' + (y - 34) + 'V' + (y + 34) + '" stroke="#c9d6cf" stroke-width="5"/>' + T(x0, y - 44, reseau() ? 'Réseau' : fentes() === 1 ? 'Fente' : 'Fentes');
+  h += '<path d="M' + (x0 + px) + ' 158H' + (x0 + 2 * px) + '" stroke="#a9b8b0" stroke-width="1.5"/>';
+  for (i = 0; i <= 20; i++) h += '<path d="M' + (x0 + px * (1 + i / 20)) + ' 158v' + (i % 5 ? 5 : 10) + '" stroke="#a9b8b0"/>' + (i % (px < 190 ? 20 : 5) ? '' : T(x0 + px * (1 + i / 20), 182, fr(1 + i / 20, 2) + (i === 20 ? ' m' : ''), '#a9b8b0', i === 20 ? 'end' : 'middle'));
+  h += '<path d="M' + xe + ' ' + (y - H - 6) + 'V' + (y + H + 6) + '" stroke="#f4f7f5" stroke-width="6"/><path d="M' + xe + ' ' + (y + H + 6) + 'V156" stroke="#5cc8ff" stroke-width="3"/><circle cx="' + xe + '" cy="' + (y + H + 6) + '" r="9" fill="#5cc8ff"/>'
+    + T(xe - 12, 14, 'Écran, D = ' + fr(tp.D, 2) + ' m', '#5cc8ff', 'end');
+  poser('#ecranSvg', h); $('#ecranSvg').setAttribute('aria-valuenow', tp.D.toFixed(2)); $('#ecranSvg').setAttribute('aria-valuetext', fr(tp.D, 2) + ' m');
+  banc = { x0: x0, px: px };
+}
+var banc = { x0: 0, px: 1 };
+function dessinerFentes() {
+  var W = 270, cx = W / 2, y = 54, H = 84, h = '', i, res = reseau(), nf = tp.etape === NFENTES, defi = tp.etape === DEFI;
+  function T(x, y, t, c) { return '<text x="' + x + '" y="' + y + '" fill="' + c + '" text-anchor="middle">' + t + '</text>'; }
+  function cote(a, b, y, c) { return '<path d="M' + a + ' ' + y + 'H' + b + 'M' + a + ' ' + (y - 5) + 'v10M' + b + ' ' + (y - 5) + 'v10" stroke="' + c + '" stroke-width="2"/>'; }
+  h += '<rect x="6" y="' + y + '" width="' + (W - 12) + '" height="' + H + '" fill="#39453f"/>';
+  if (res || nf) {
+    var nb = res ? 21 : Math.min(tp.nf, 12), pas = res ? 11.5 : Math.min(56, 240 / nb), l = res ? 4 : Math.max(3, pas * 0.2), g = cx + (Math.floor(nb / 2) - 1 - (nb - 1) / 2) * pas;
+    for (i = 0; i < nb; i++) h += '<rect x="' + (cx + (i - (nb - 1) / 2) * pas - l / 2) + '" y="' + (y + 5) + '" width="' + l + '" height="' + (H - 10) + '" fill="#fff"/>';
+    h += cote(g, g + pas, y - 12, '#7cc8ff') + T(cx, 20, res ? 'pas d = 1/n = ' + fr(1000 / tp.n, 2) + ' µm' : 'a = ' + tp.a + ' µm', '#7cc8ff') + T(cx, y + H + 24, res ? tp.n + ' traits/mm, très agrandi' : tp.nf + ' fentes' + (tp.nf > nb ? ' (' + nb + ' dessinées)' : ''), '#e8f0ec');
+  } else {
+    var s = 215 / 700, une = tp.etape <= LARGEUR, ferme = !une && fentes() === 1, a = une ? 0 : (defi ? 350 : tp.a) * s, b = tp.b * s;
+    [-1, 1].forEach(function (k) { if (une && k > 0) return; h += '<rect x="' + (cx + k * a / 2 - b / 2) + '" y="' + (y + 5) + '" width="' + b + '" height="' + (H - 10) + '" fill="' + (k > 0 && ferme ? '#1a211e' : '#39ff6e') + '"/>'; });
+    if (!une) h += cote(cx - a / 2, cx + a / 2, y - 12, '#7cc8ff') + T(cx, 20, 'a = ' + (defi ? '?' : tp.a + ' µm') + (ferme ? ', 2ᵉ fente fermée' : ''), '#7cc8ff');
+    else h += T(cx, 20, 'La fente, vue de face', '#a9b8b0');
+    h += cote(cx - a / 2 - b / 2, cx - a / 2 + b / 2, y + H + 12, '#ffb14a') + T(cx - a / 2, y + H + 36, 'b = ' + tp.b + ' µm', '#ffb14a');
+  }
+  $('#fentes').setAttribute('viewBox', '0 0 270 184'); poser('#fentes', h);
+}
+
+// ----- figure et courbe -----
+var ligne = document.createElement('canvas'); ligne.width = 1920; ligne.height = 1;
+var Y = { f0: 34, f1: 146, titre: 166, h: 180, bas: 334 };      // ordonnées dans le dessin (px)
+var dernier = '';
+function dessinerFigure() {
+  var cv = $('#toile'), w = cv.clientWidth, H = 376, r = window.devicePixelRatio || 1, mm = champ(), i, j, v, y;
+  var cle = [w, r, mm, tp.etape, tp.b, ecart(), tp.D, tp.nf, tp.n, tp.deux, tp.lampe].join();
+  if (cle === dernier || !w) return; dernier = cle;
+  cv.width = Math.round(w * r); cv.height = Math.round(H * r);
+  var c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, H);
+  var t = ligne.getContext('2d'), n = ligne.width, im = t.createImageData(n, 1), pol = 'px "Segoe UI", Roboto, Arial, sans-serif';
+  for (i = 0; i < n / 2; i++) {            // figure symétrique : on calcule une moitié
+    if (blanche()) v = lumiere(((i + 0.5) / n - 0.5) * mm * 1e-3).slice(0, 3).map(octet);
+    else { y = Math.pow(intensite(((i + 0.5) / n - 0.5) * mm * 1e-3), 1 / 2.2); v = [40 * y, 255 * y, 70 * y]; }
+    [i, n - 1 - i].forEach(function (q) { for (j = 0; j < 3; j++) im.data[4 * q + j] = v[j]; im.data[4 * q + 3] = 255; });
+  }
+  t.putImageData(im, 0, 0);
+  c.fillStyle = '#000'; c.fillRect(0, Y.f0, w, Y.f1 - Y.f0); c.drawImage(ligne, 0, Y.f0, w, Y.f1 - Y.f0);
+  var g = c.createLinearGradient(0, Y.f0, 0, Y.f1), e = reseau() ? 0.24 : 0.32;      // profil vertical du faisceau
+  for (i = 0; i <= 16; i++) { v = (i / 16 - 0.5) / e; g.addColorStop(i / 16, 'rgba(0,0,0,' + (1 - Math.exp(-v * v)).toFixed(3) + ')'); }
+  c.fillStyle = g; c.fillRect(0, Y.f0, w, Y.f1 - Y.f0);
+
+  // axe : graduations espacées selon la largeur disponible
+  var h = Y.bas - Y.h, pas = [1, 2, 5, 10, 20, 50, 100].filter(function (q) { return q / mm * w >= 44; })[0] || 200, fin = pas / 5 >= 1 ? pas / 5 : pas / 2;
+  c.strokeStyle = '#7f918a'; c.fillStyle = '#c5d2cb'; c.lineWidth = 1; c.font = '14' + pol; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.beginPath(); c.moveTo(0, Y.bas); c.lineTo(w, Y.bas);
+  for (i = -Math.floor(mm / 2 / fin); i <= mm / 2 / fin; i++) { var X = w * (i * fin / mm + 0.5), gros = Math.abs((i * fin) % pas) < 1e-6; c.moveTo(X, Y.bas); c.lineTo(X, Y.bas + (gros ? 9 : 5)); if (gros && X > 12 && X < w - 12) c.fillText(fr(i * fin, 0), X, Y.bas + 24); }
+  c.stroke(); c.textAlign = 'right'; c.fillText('x (mm)', w, Y.bas + 41);
+  function courbe(f, coul, tirets) {
+    c.beginPath(); c.strokeStyle = coul; c.lineWidth = 1.8; c.setLineDash(tirets || []);
+    for (var i = 0; i <= w; i += 0.5) { var y = Y.bas - h * f((i / w - 0.5) * mm * 1e-3); if (i) c.lineTo(i, y); else c.moveTo(i, y); }
+    c.stroke(); c.setLineDash([]);
+  }
+  function legende(l) { var x = 0; c.textAlign = 'left'; l.forEach(function (q) { c.fillStyle = q[1]; c.fillText(q[0], x, Y.titre); x += c.measureText(q[0]).width + 20; }); }
+  if (tp.etape === NFENTES) {
+    var tr = [[450, '#7d9dff', 'bleu 450 nm'], [532, '#4fdc8f', 'vert 532 nm'], [650, '#ff7070', 'rouge 650 nm']];
+    tr.forEach(function (q) { courbe(function (x) { return nFentes(x, q[0]); }, q[1]); });
+    legende(tr.map(function (q) { return [q[2], q[1]]; }));
+  } else if (reseau()) {
+    var max = tp.etape === RESEAU ? 1.75 : 1.1;    // les ordres qui se recouvrent s'ajoutent
+    for (i = 0; i < w; i += 0.5) {
+      v = lumiere(((i + 0.25) / w - 0.5) * mm * 1e-3); if (v[3] < 0.004) continue;
+      y = Math.min(h, h * v[3] / max); var m = Math.max(v[0], v[1], v[2]); c.fillStyle = css([v[0] / m, v[1] / m, v[2] / m]); c.fillRect(i, Y.bas - y, 0.8, y);
+    }
+    legende([['Intensité', '#e8f0ec']]); c.textAlign = 'center'; c.fillStyle = '#e8f0ec'; c.fillText('ordre 0', w / 2, Y.titre);
+    [-1, 1].forEach(function (k) { var q = xOrdre(k, 550) / mm; if (Math.abs(q) < 0.45 && Math.abs(q) * w > 62) c.fillText('ordre 1', w * (0.5 + q), Y.titre); });
+  } else {
+    if (fentes() === 2) courbe(enveloppe, '#ffb14a', [7, 5]);
+    courbe(intensite, '#4fdc8f');
+    legende(fentes() === 2 ? [['Intensité I(x) / I₀', '#4fdc8f'], ['Enveloppe : une seule fente', '#ffb14a']] : [['Intensité I(x) / I₀, une seule fente', '#4fdc8f']]);
+  }
+}
+function releve() { return tp.etape === LARGEUR || tp.etape === MESURER || tp.etape === DEFI || reseau(); }
+function placerCurseurs() {
+  var mm = champ();
+  ['A', 'B', 'M'].forEach(function (k) {
+    var e = $('#cur' + k); e.hidden = k === 'M' ? tp.etape !== COMPRENDRE : !releve();
+    tp[k] = Math.max(-mm / 2, Math.min(mm / 2, tp[k])); e.style.left = (50 + 100 * tp[k] / mm) + '%';
+    e.setAttribute('aria-valuemin', -mm / 2); e.setAttribute('aria-valuemax', mm / 2); e.setAttribute('aria-valuenow', tp[k].toFixed(2));
+  });
+}
+
+// ----- sous le banc : tableau, courbe, schéma de δ, spectres -----
+function tableau(tete, lignes, vide) {
+  var h = '<h2>Mes mesures</h2>';
+  if (!lignes.length) return h + p(vide, 'doux');
+  h += '<div class="scroll"><table><thead><tr>' + tete.map(function (t) { return '<th>' + t + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' + lignes.map(function (l, i) { return '<tr>' + l.map(function (v) { return '<td>' + v + '</td>'; }).join('') + '<td>' + bouton('oter' + i, 'Effacer', 'danger', ' aria-label="Effacer la mesure ' + (i + 1) + '"') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  return h + '<div class="rang">' + bouton('btn-csv', 'Exporter tout le TP en CSV') + bouton('btn-tout', Date.now() - tp.effacer < 4000 ? 'Cliquer encore pour confirmer' : 'Effacer ce tableau', 'danger') + '</div>';
+}
+function graphe(une, inv) {
+  var W = Math.max(300, Math.min(700, ($('#bas').clientWidth - 90) / (window.innerWidth > 980 ? 2 : 1))), H = 340, X0 = 48, X1 = W - 14, Y0 = H - 48, Y1 = 34, pts = serie(), f = droite(pts), xm = une ? 36 : inv ? 4 : 2.2, ym = 1, px1 = une ? 5 : inv ? 1 : 0.5, i, h = '';
+  pts.forEach(function (q) { ym = Math.max(ym, q.y * 1.15); xm = Math.max(xm, q.x * 1.1); });
+  var pas = pasRond(ym);
+  function px(x) { return X0 + x / xm * (X1 - X0); } function py(v) { return Y0 - v / ym * (Y0 - Y1); }
+  function T(x, y, t, a) { return '<text x="' + x + '" y="' + y + '" text-anchor="' + a + '" fill="var(--doux)">' + t + '</text>'; }
+  for (i = 0; i <= ym * 1.0001; i += pas) h += '<path d="M' + X0 + ' ' + py(i) + 'H' + X1 + '" stroke="var(--filet)"/>' + T(X0 - 8, py(i) + 5, fr(i, pas < 0.1 ? 2 : pas < 1 ? 1 : 0), 'end');
+  for (i = 0; i <= xm; i += px1) h += '<path d="M' + px(i) + ' ' + Y0 + 'v6" stroke="var(--doux)"/>' + T(px(i), Y0 + 22, fr(i, px1 < 1 ? 1 : 0), 'middle');
+  h += '<path d="M' + X0 + ' ' + Y1 + 'V' + Y0 + 'H' + X1 + '" fill="none" stroke="var(--doux)" stroke-width="1.5"/>' + T(4, 18, une ? 'L (mm)' : 'i (mm)', 'start') + T(X1, H - 6, une ? '1/b (mm⁻¹)' : inv ? '1/a (mm⁻¹)' : 'D (m)', 'end');
+  if (f) { i = Math.min(xm * 0.97, ym / f.p); h += '<path d="M' + X0 + ' ' + Y0 + 'L' + px(i) + ' ' + py(f.p * i) + '" stroke="var(--orange)" stroke-width="2"/>'; }
+  pts.forEach(function (q) { h += '<path d="M' + px(q.x) + ' ' + py(q.y - q.u) + 'V' + py(q.y + q.u) + '" stroke="var(--bleu)" stroke-width="2"/><circle cx="' + px(q.x) + '" cy="' + py(q.y) + '" r="5" fill="var(--bleu)"/>'; });
+  return '<h2>' + (une ? 'L en fonction de 1/b' : inv ? 'i en fonction de 1/a' : 'i en fonction de D') + '</h2><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Courbe des mesures">' + h + '</svg>' + p(f ? 'Droite passant par l\'origine : p = ' + fr(f.p, 3) + (une || inv ? ' mm²' : ' mm/m') : 'Il faut deux mesures au moins pour tracer la droite.', f ? 'afaire' : 'doux');
+}
+function dessinerBas() {
+  var e = tp.etape, l = liste(), h = '';
+  if (question()) { $('#bas').hidden = true; return; }
+  $('#bas').hidden = false;
+  if (e === COMPRENDRE) h = schemaDelta();
+  else if (e === LARGEUR) h = '<div>' + tableau(['D (m)', 'b (µm)', '1/b (mm⁻¹)', 'L (mm)'], l.map(function (m) { return [fr(m.D, 2), m.b, fr(1000 / m.b, 1), fr(m.L, 2)]; }), 'Aucune mesure pour l\'instant. Placez A et B sur la figure, puis enregistrez.') + '</div><div>' + graphe(true) + '</div>';
+  else if (e <= DEFI) h = '<div>' + tableau(['D (m)', 'a (µm)', 'b (µm)', 'AB (mm)', 'N', 'i (mm)'], l.map(function (m) { return [fr(m.D, 2), m.a === null ? '?' : m.a, m.b, fr(m.AB, 2), m.N, fr(m.i, 2)]; }), 'Aucune mesure pour l\'instant. ' + (e === EXPLOITER ? 'Elles se font à l\'étape B3.' : 'Placez A et B sur la figure, comptez N, puis enregistrez.')) + '</div><div>' + graphe(false, inverse()) + '</div>';
+  else {
+    var defi = e === DEFIR, voir = defi || tp.resultat;
+    h = '<div>' + tableau(['n (/mm)', defi ? 'raie' : 'couleur', 'x (mm)', 'θ (°)', 'sin θ', 'λ (nm)', 'u(λ)'], l.map(function (m, k) { return [m.n, defi ? k + 1 : TP.reperes[m.c][0], fr(m.x, 1), fr(m.th, 2), fr(m.s, 4), voir ? fr(m.l, 1) : '?', voir ? fr(m.ul, 1) : '?']; }), 'Aucune mesure pour l\'instant. Placez A et B sur la même ' + (defi ? 'raie' : 'couleur') + ', de chaque côté.') + (l.length && !voir ? p('À vous de calculer λ = d sin θ.', 'afaire') : '') + '</div><div>' + (defi ? spectres(l) : etalement(l)) + '</div>';
+  }
+  poser('#bas', h);
+}
+function etalement(l) {                    // largeur du spectre d'ordre 1 pour chaque réseau
+  var h = '<h2>Étalement du spectre d\'ordre 1</h2>', max = 250;
+  TP.reseaux.forEach(function (n) {
+    function x(c) { return l.filter(function (m) { return m.n === n && m.c === c; })[0]; }
+    var v = x(0), r = x(TP.reperes.length - 1), ok = v && r && r.x > v.x, g = '', i, N = 60;
+    if (ok) for (i = 0; i < N; i++) g += '<rect x="' + (v.x + (r.x - v.x) * i / N) + '" width="' + ((r.x - v.x) / N + 0.15) + '" height="10" fill="' + css(teinte(TP.blanc[0] + (TP.blanc[1] - TP.blanc[0]) * (i + 0.5) / N)) + '"/>';
+    h += '<div><h3>' + n + ' traits/mm : ' + (ok ? 'du violet au rouge, ' + fr(r.x - v.x, 1) + ' mm' : 'mesurez le bord violet et le bord rouge') + '</h3><svg viewBox="0 0 ' + max + ' 10" preserveAspectRatio="none" height="54" style="background:#000;margin-top:6px">' + g + '</svg></div>';
+  });
+  return h + '<div class="rang doux" style="justify-content:space-between"><span>x = 0</span><span>' + max + ' mm, à D = ' + fr(l.length ? l[0].D : TP.dReseau, 2) + ' m</span></div>';
+}
+function spectres(l) {
+  function un(nom, r) { return '<span>' + nom + '</span><svg viewBox="390 0 300 10" preserveAspectRatio="none" role="img" aria-label="' + nom + ' : ' + r.map(function (v) { return fr(v, 1); }).join(' ; ') + ' nm">' + r.map(function (v) { return '<rect x="' + (v - 0.6) + '" width="1.2" height="10" fill="' + css(teinte(v)) + '"/>'; }).join('') + '</svg>'; }
+  function nm(r) { return r.map(function (v) { return fr(v, 1); }).join(' ; '); }
+  return '<h2>Vos raies et les lampes de référence</h2><div class="spectre">' + un('<strong>Vos raies</strong>', l.map(function (m) { return m.l; })).replace(/aria-label="<strong>Vos raies<\/strong>/, 'aria-label="Vos raies') + TP.lampes.map(function (x) { var r = x.raies.map(function (q) { return q[0]; }); return un(x.nom, r) + '<span></span><span class="doux">' + nm(r) + '</span>'; }).join('')
+    + '<span></span><span class="rang doux" style="justify-content:space-between"><span>390 nm</span><span>540</span><span>690 nm</span></span></div>';
+}
+function etatM() {                         // nature de la frange au point M
+  var del = tp.a * 1e-6 * tp.M * 1e-3 / tp.D, q = del / TP.lambda, kp = Math.round(q), ec = Math.abs(q - kp), etat, cl;
+  if (ec < 0.06) { if (enveloppe(tp.M * 1e-3) < 0.01) { etat = 'Ordre ' + fr(kp, 0) + ' éteint par la diffraction'; cl = 'afaire'; } else { etat = 'Frange brillante : δ est un nombre entier de λ'; cl = 'ok'; } }
+  else if (ec > 0.44) { etat = 'Frange sombre : δ tombe à une demi-longueur d\'onde'; cl = 'afaire'; } else { etat = 'Entre deux franges'; cl = 'doux'; }
+  return { del: del, q: q, t: etat, c: cl };
+}
+function schemaDelta() {
+  var z = etatM(), del = z.del, q = z.q, etat = z.t, cl = z.c, h = '', i;
+  // trajets, écartement très exagéré
+  var F1 = [60, 82], F2 = [60, 218], M = [500, 150 - (tp.M < 0 ? -1 : 1) * Math.pow(Math.abs(2 * tp.M / champ()), 0.6) * 125], r1 = Math.hypot(440, M[1] - F1[1]), r2 = Math.hypot(440, M[1] - F2[1]), L = r2 >= r1 ? F2 : F1, S = r2 >= r1 ? F1 : F2, k = Math.min(r1, r2) / Math.max(r1, r2), K = [M[0] + (L[0] - M[0]) * k, M[1] + (L[1] - M[1]) * k];
+  function li(a, b, c, w, d) { return '<path d="M' + a[0] + ' ' + a[1] + 'L' + b[0] + ' ' + b[1] + '" stroke="' + c + '" stroke-width="' + w + '"' + (d ? ' stroke-dasharray="6 6"' : '') + '/>'; }
+  function T(x, y, t, c, a) { return '<text x="' + x + '" y="' + y + '" fill="' + c + '" text-anchor="' + (a || 'middle') + '" style="font-size:19px;font-weight:600">' + t + '</text>'; }
+  h += li([60, 12], [60, 72], 'var(--doux)', 5) + li([60, 92], [60, 208], 'var(--doux)', 5) + li([60, 228], [60, 288], 'var(--doux)', 5) + li([500, 15], [500, 285], 'var(--doux)', 4) + li(F1, M, 'var(--bleu)', 2.5) + li(F2, M, 'var(--orange)', 2.5);
+  if (Math.abs(r2 - r1) > 2) h += li(S, K, 'var(--doux)', 1.5, 1) + li(L, K, 'var(--rouge)', 8) + T((L[0] + K[0]) / 2 + 6, L === F2 ? 262 : 48, 'δ', 'var(--rouge)');
+  h += '<circle cx="500" cy="' + M[1] + '" r="7" fill="var(--encre)"/>' + T(516, M[1] + 6, 'M', 'var(--encre)', 'start') + T(44, 88, 'F₁', 'var(--bleu)', 'end') + T(44, 224, 'F₂', 'var(--orange)', 'end');
+  // δ compté en longueurs d'onde
+  var n = Math.max(6, Math.ceil(Math.abs(q))), cw = 540 / n, cases = '<rect width="' + Math.abs(q) * cw + '" height="26" fill="var(--rouge)"/>';
+  for (i = 0; i < n; i++) cases += '<rect x="' + (i * cw + 1) + '" y="1" width="' + (cw - 1) + '" height="24" fill="none" stroke="var(--encre)"/>';
+  function onde(y0, f, c) { var d = ''; for (var i = 0; i <= 540; i += 3) d += (i ? 'L' : 'M') + i + ' ' + (y0 - 16 * f(i / 540 * 8 * Math.PI)).toFixed(1); return '<path d="' + d + '" fill="none" stroke="' + c + '" stroke-width="2.5"/>'; }
+  function o1(u) { return Math.cos(u); } function o2(u) { return Math.cos(u - 2 * Math.PI * q); }
+  return '<div><h2>Les deux chemins</h2><svg viewBox="0 0 560 300" role="img" aria-label="Trajets de F1 et F2 vers M, et différence de marche">' + h + '</svg>' + p('Écartement des fentes très exagéré.', 'doux') + '</div><div>' + p('x = ' + fr(tp.M, 2) + ' mm') + p('δ = a x / D = ' + fr(del * 1e6, 2) + ' µm = ' + fr(q, 2) + ' λ', 'formule') + p(etat, cl)
+    + '<h3>δ compté en longueurs d\'onde (1 case = 1 λ)</h3><svg viewBox="0 0 542 26">' + cases + '</svg><h3>Les deux ondes en M, puis leur somme</h3><svg viewBox="0 0 540 120" role="img" aria-label="Ondes issues de F1 et F2, et leur somme">' + onde(20, o1, 'var(--bleu)') + onde(20, o2, 'var(--orange)') + onde(82, function (u) { return o1(u) + o2(u); }, 'var(--vert)') + '</svg></div>';
+}
+
+// ----- mise à jour générale -----
+function maj() {
+  var e = tp.etape, k, q = question(), h, i, part = PARTIES.filter(function (x) { return e >= x.debut && e <= x.fin; })[0];
+  if (q && tp.choix >= 0) q.note(tp, tp.vus);
+  if (e === COMPRENDRE) { i = Math.abs(tp.a * 1e-6 * tp.M * 1e-3 / tp.D / TP.lambda); if (Math.abs(i - 0.5) < 0.06) tp.buts[2] = true; if (Math.abs(i - 1) < 0.06) tp.buts[1] = true; if (i < 0.06 && (tp.buts[1] || tp.buts[2])) tp.buts[0] = true; }
+  raies = e === DEFIR ? calculerRaies() : [];
+  k = conseil();
+  var nb = [[TP.bSerie.length, manquantesL().length], [prevues().length, manquantes().length], [TP.reseaux.length * TP.reperes.length, manquantesR().length]];
+  poser('#parties', PARTIES.map(function (x, i) { var f = nb[i][0] - nb[i][1]; return bouton('partie' + i, x.nom + '<small>' + f + ' mesure' + pl(f) + ' sur ' + nb[i][0] + '</small>', '', x === part ? ' aria-current="true"' : ''); }).join(''));
+  h = ''; for (i = part.debut; i <= part.fin; i++) h += bouton('etape' + i, ETAPES[i], i === e ? 'choisi' : '', i === e ? ' aria-current="step"' : ''); poser('#etapes', h);
+  poser('#guide', guide());
+  dessinerBanc(); dessinerFentes();
+  h = '';
+  if (e < NFENTES) h += reglage('b', 'b', TP.b, tp.b, k.b, ' µm');
+  if (e > LARGEUR && e < NFENTES && e !== DEFI) h += reglage('a', 'a', TP.a, tp.a, k.a, ' µm');
+  if (e === OBSERVER) h += '<div class="rang">' + bouton('btn-ouvrir', tp.deux ? 'Fermer la 2ᵉ fente' : 'Ouvrir la 2ᵉ fente', k.ouvrir && !tp.deux ? 'conseil' : '') + '</div>';
+  if (e === NFENTES) h += reglage('f', 'N', TP.nbFentes, tp.nf, k.nf, ' fentes');
+  if (reseau()) h += reglage('t', 'n', TP.reseaux, tp.n, k.n, ' traits/mm');
+  h += reglage('d', 'D', TP.serieD, tp.D, k.D, ' m');
+  poser('#reglages', h);
+  var v = vues();
+  h = 'Écran : ' + fr(champ(), 0) + ' mm montrés';
+  if (tp.theorie) h += ' · ' + (e === RESEAU ? 'théorie, ordre 1 : 400 nm à ' + fr(xOrdre(1, 400), 1) + ' mm, 700 nm à ' + fr(xOrdre(1, 700), 1) + ' mm' : 'théorie : L = 2λD/b = ' + fr(tache(), 1) + ' mm' + (e > LARGEUR ? ', i = λD/a = ' + fr(TP.lambda * tp.D / (tp.a * 1e-6) * 1e3, 2) + ' mm' : ''));
+  poser('#legende', h);
+  poser('#outils', bouton('btn-zoom', tp.vue ? 'Vue large' : 'Zoom ×' + fr(v[0] / v[1], 0)) + (e !== DEFI && e !== DEFIR && e !== NFENTES ? bouton('btn-theorie', tp.theorie ? 'Cacher la théorie' : 'Voir la théorie') : '') + bouton('btn-zero', 'Banc à zéro'));
+  placerCurseurs(); dessinerFigure();
+  h = '';
+  if (releve()) {
+    var ab = AB(), res = reseau();
+    h += '<span class="lu">AB = ' + fr(ab, res ? 1 : 2) + ' mm' + (res ? '&emsp;x = AB/2 = ' + fr(ab / 2, 1) + ' mm' : e === LARGEUR ? ' = L' : '&emsp;i = AB/N = ' + (tp.N ? fr(ab / tp.N, 2) + ' mm' : '?')) + '</span>';
+    if (e === MESURER || e === DEFI) h += '<span class="rang">' + bouton('n-moins', '−', '', ' aria-label="N moins 1"') + '<span class="lu">N = ' + (tp.N || '?') + '</span>' + bouton('n-plus', '+', '', ' aria-label="N plus 1"') + '</span>';
+    if (e === RESEAU) h += '<span class="rang">' + TP.reperes.map(function (r, i) { return bouton('c' + i, r[0], i === tp.repere ? 'choisi' : i === k.c ? 'conseil' : '', ' aria-pressed="' + (i === tp.repere) + '"'); }).join('') + '</span>';
+    h += bouton('btn-enregistrer', 'Enregistrer la mesure', 'fort');
+  }
+  if (e === COMPRENDRE) { i = etatM(); h = '<span class="lu">x = ' + fr(tp.M, 2) + ' mm&emsp;δ = ' + fr(i.q, 2) + ' λ</span><span class="' + i.c + '">' + i.t + '</span>'; }
+  poser('#releve', h); if ($('#message').textContent !== tp.message) $('#message').textContent = tp.message;
+  dessinerBas(); sauver();
+}
+
+// ----- fiche de cours -----
+function fiche(titre, l) { return '<h2>' + titre + '</h2><div class="cours">' + l.map(function (s) { return '<div><h3>' + s[0] + '</h3>' + s.slice(1).map(function (t) { return t[0] === '=' ? '<p class="formule">' + t.slice(1) + '</p>' : p(t); }).join('') + '</div>'; }).join('') + '</div>'; }
+var COURS = [fiche('Diffraction et fentes d\'Young', [
+  ['Une seule fente : la diffraction', 'Un laser (longueur d\'onde λ) éclaire une fente de largeur b. La lumière s\'étale, d\'autant plus que la fente est fine. Sur un écran à la distance D, les premiers minimums sont à x = ± λD / b. La tache centrale a pour largeur :', '=L = 2 λ D / b'],
+  ['L\'interfrange i', 'C\'est la distance entre deux franges brillantes voisines. De x = k λD / a, on tire :', '=i = λ D / a'],
+  ['Deux fentes : la différence de marche δ', 'Les deux fentes, distantes de a, sont des sources cohérentes : leurs ondes interfèrent. δ est la longueur en plus sur l\'un des deux chemins qui mènent au point M, d\'abscisse x.', '=δ = F₂M − F₁M ≈ a x / D', 'Brillante : δ = k λ, ondes en phase. Sombre : δ = (k + ½) λ, ondes en opposition. k est un entier, positif, nul ou négatif.'],
+  ['La figure complète', 'Les franges sont contenues dans la figure d\'une seule fente, l\'enveloppe : b fixe l\'enveloppe, a fixe les franges. Si a / b est entier, les ordres k multiples de a / b sont éteints.', '=I(x) = I₀ sinc²(πbx/λD) cos²(πax/λD)'],
+  ['Bien mesurer', '=i = AB / N et u(i) = u(AB) / N', 'Un N grand réduit l\'incertitude. N est à recompter à chaque mesure.']]),
+fiche('Le réseau, pour séparer les longueurs d\'onde', [
+  ['À quoi sert un réseau ?', 'À séparer les longueurs d\'onde d\'une lumière et à les mesurer. Chaque couleur a ses pics à une place différente. Avec 2 fentes, les pics sont larges et les couleurs se mélangent. Avec N fentes, leur largeur diminue comme 1/N et les couleurs se séparent.'],
+  ['La relation des réseaux', 'Un réseau de n traits par mm a pour pas d = 1 / n. En incidence normale, λ sort à l\'ordre k sous l\'angle θ :', '=sin θ = k λ / d et tan θ = x / D', 'Le rouge est plus dévié que le violet. Les angles sont grands : sin θ ≈ x / D ne convient plus.'],
+  ['Ordres et recouvrement', 'L\'ordre 0 reste blanc. L\'ordre 1 est un spectre complet et isolé. Ensuite les spectres se recouvrent : le violet de l\'ordre 3 (3 × 400 nm) tombe avant le rouge de l\'ordre 2 (2 × 700 nm).'],
+  ['Lampe à raies', 'Un gaz excité n\'émet que certaines longueurs d\'onde. Ces raies identifient l\'élément.'],
+  ['Applications', 'Spectromètres (analyse chimique, contrôle de sources), astronomie (composition et vitesse des étoiles), télécoms (tri des longueurs d\'onde d\'une fibre), lasers accordables.']])];
+
+// ----- commandes -----
+function cliquer(id) {
+  var m = /^([a-z]+)(\d+)$/.exec(id), v = m && +m[2], z;
+  if (m) switch (m[1]) {
+    case 'partie': aller(PARTIES[v].debut); break;
+    case 'etape': aller(v); break;
+    case 'b': tp.b = TP.b[v]; break;
+    case 'a': if (TP.a[v] !== tp.a) oublierN('a'); tp.a = TP.a[v]; break;
+    case 'd': regler(TP.serieD[v]); break;
+    case 'f': tp.nf = TP.nbFentes[v]; break;
+    case 't': tp.n = TP.reseaux[v]; tp.message = ''; break;
+    case 'c': tp.repere = v; tp.message = ''; break;
+    case 'l': repondre(v); break;
+    case 'rep': if (tp.choix < 0) tp.vus = {}; tp.choix = v; break;
+    case 'courbe': tp.courbe = v; tp.saisie = ''; tp.resultat = 0; break;
+    case 'oter': liste().splice(v, 1); tp.message = 'Mesure effacée.'; break;
+  }
+  else switch (id) {
+    case 'btn-cours': z = tp.etape >= NFENTES; $('#cours').innerHTML = '<div class="titre"><span></span><button id="fermer">Fermer</button></div>' + (z ? COURS[1] + COURS[0] : COURS[0] + COURS[1]); $('#cours').showModal(); $('#cours').scrollTop = 0; return;
+    case 'fermer': $('#cours').close(); return;
+    case 'btn-suite':
+      if (!tp.corrige) tp.corrige = true;
+      else if (tp.iq === QUESTIONS[tp.etape].length - 1) aller(tp.etape + 1);
+      else { tp.iq++; tp.choix = -1; tp.corrige = false; tp.vus = {}; tp.deux = true; }
+      break;
+    case 'btn-etape': aller(tp.etape + 1); break;
+    case 'btn-ouvrir': tp.deux = !tp.deux; break;
+    case 'n-moins': tp.N = Math.max(0, tp.N - 1); break;
+    case 'n-plus': tp.N = Math.min(40, tp.N + 1); break;
+    case 'btn-enregistrer': enregistrer(); break;
+    case 'btn-verifier': tp.resultat = 1; break;
+    case 'btn-solution': tp.resultat = 2; break;
+    case 'btn-voir': tp.resultat = tp.resultat ? 0 : 1; break;
+    case 'btn-valider': valider(); break;
+    case 'btn-nouvelle': tirer(); tp.message = 'Nouvelle bifente : recommencez les mesures.'; break;
+    case 'btn-lampe': tirerLampe(); tp.message = 'Nouvelle lampe : recommencez les mesures.'; break;
+    case 'btn-csv': exporter(); break;
+    case 'btn-tout':                       // deux clics en moins de 4 s
+      if (Date.now() - tp.effacer < 4000) { tp[cle()] = []; tp.effacer = 0; tp.message = 'Mesures effacées.'; } else { tp.effacer = Date.now(); setTimeout(maj, 4100); }
+      break;
+    case 'btn-zoom': tp.vue = 1 - tp.vue; break;
+    case 'btn-theorie': tp.theorie = !tp.theorie; break;
+    case 'btn-zero':                       // les mesures enregistrées sont conservées
+      tp.b = tp.etape === DEFI ? TP.bMesure : TP.bDepart; tp.a = TP.aDepart; tp.nf = 2; tp.D = reseau() ? TP.dReseau : 1.5; tp.vue = 0; tp.N = 0; tp.theorie = false; tp.message = ''; tp.A = -0.2 * champ(); tp.B = 0.2 * champ(); tp.M = 0; break;
+    default: return;
+  }
+  maj();
+}
+function regler(D) { D = Math.round(Math.max(1, Math.min(2, D)) * 100) / 100; if (D !== tp.D) { oublierN('D'); tp.D = D; } }
+
+(function () {
+  charger(); if (!tp.inconnue) tirer(); if (tp.lampe < 0) tirerLampe();
+  document.addEventListener('click', function (ev) { var b = ev.target.closest('button'); if (b && b.id && !b.disabled) cliquer(b.id); else if (ev.target.id === 'cours') $('#cours').close(); });
+  document.addEventListener('input', function (ev) { if (ev.target.id === 'saisie-l') { tp.saisie = ev.target.value; tp.resultat = 0; } if (ev.target.id === 'saisie-a') tp.saisieA = ev.target.value; });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.id === 'saisie-l') cliquer('btn-verifier'); if (ev.key === 'Enter' && ev.target.id === 'saisie-a') cliquer('btn-valider'); });
+  var prevu = false; function bientot() { if (!prevu) { prevu = true; requestAnimationFrame(function () { prevu = false; maj(); }); } }
+  function glisser(e, debut, bouge, touche) {
+    var o = null;
+    e.addEventListener('pointerdown', function (ev) { o = { x: ev.clientX, v: debut(ev) }; e.setPointerCapture(ev.pointerId); e.focus({ preventScroll: true }); ev.preventDefault(); bientot(); });
+    e.addEventListener('pointermove', function (ev) { if (o) { bouge(o.v, ev.clientX - o.x); bientot(); } });
+    ['pointerup', 'pointercancel'].forEach(function (t) { e.addEventListener(t, function () { o = null; }); });
+    e.addEventListener('keydown', function (ev) { var s = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[ev.key]; if (s) { touche(s * (ev.shiftKey ? 10 : 1)); ev.preventDefault(); bientot(); } });
+  }
+  ['A', 'B', 'M'].forEach(function (k) {
+    function mettre(v) { var m = champ() / 2; tp[k] = Math.max(-m, Math.min(m, v)); tp.message = ''; }
+    glisser($('#cur' + k), function () { return tp[k]; }, function (v, dx) { mettre(v + dx / $('#toile').clientWidth * champ()); }, function (s) { mettre(tp[k] + s * champ() / 750); });
+  });
+  glisser($('#ecranSvg'), function (ev) { regler((ev.clientX - $('#ecranSvg').getBoundingClientRect().left - banc.x0) / banc.px); return tp.D; }, function (v, dx) { regler(v + dx / banc.px); }, function (s) { regler(tp.D + s * 0.01); });
+  new ResizeObserver(bientot).observe($('#labo'));
+  if (window.claude && window.claude.use) window.claude.use('downloads').then(function (d) { telechargement = d; }, function () {});
+  maj();
+})();
+</script>
+</body>
+</html>

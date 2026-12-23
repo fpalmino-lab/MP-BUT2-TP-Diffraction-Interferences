@@ -2,6 +2,8 @@
 
 **Ouvrir le TP en VR :** https://fpalmino-lab.github.io/MP-TP-Diffraction-Interference/tp-young-vr.html
 
+**Ouvrir le TP sur ordinateur :** https://fpalmino-lab.github.io/MP-TP-Diffraction-Interference/tp-young-ordinateur.html
+
 TP de physique sur la diffraction et les interférences (fente simple, fentes d'Young, réseau).
 
 - `tp-young-ordinateur.html` : version ordinateur, sans casque. Fonctionne sans connexion.

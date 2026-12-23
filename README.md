@@ -1,6 +1,6 @@
 # TP-Diffraction-Interference
 
-**Ouvrir le TP en VR :** https://fpalmino-lab.github.io/TP-Diffraction-Interference/tp-young-vr.html
+**Ouvrir le TP en VR :** https://fpalmino-lab.github.io/MP-TP-Diffraction-Interference/tp-young-vr.html
 
 TP de physique sur la diffraction et les interférences (fente simple, fentes d'Young, réseau).
 

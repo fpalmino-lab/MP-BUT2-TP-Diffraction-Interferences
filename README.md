@@ -1,8 +1,8 @@
-# TP-Diffraction-Interference
+# MP-BUT2-TP-Diffraction-Interferences
 
-**Ouvrir le TP en VR :** https://fpalmino-lab.github.io/MP-TP-Diffraction-Interference/tp-young-vr.html
+**Ouvrir le TP en VR :** https://fpalmino-lab.github.io/MP-BUT2-TP-Diffraction-Interferences/tp-young-vr.html
 
-**Ouvrir le TP sur ordinateur :** https://fpalmino-lab.github.io/MP-TP-Diffraction-Interference/tp-young-ordinateur.html
+**Ouvrir le TP sur ordinateur :** https://fpalmino-lab.github.io/MP-BUT2-TP-Diffraction-Interferences/tp-young-ordinateur.html
 
 TP de physique sur la diffraction et les interférences (fente simple, fentes d'Young, réseau).
 
